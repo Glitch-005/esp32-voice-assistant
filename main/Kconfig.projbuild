@@ -2,7 +2,7 @@ menu "Voice Assistant"
 
     config VA_TIMEZONE
         string "POSIX timezone string"
-        default "UTC0"
+        default "EET-2EEST,M4.5.5/0,M10.5.4/24"
         help
             Default only; users pick their time zone on the setup page.
             Used so the assistant can resolve "next Tuesday at 3".
