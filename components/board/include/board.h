@@ -26,7 +26,7 @@
 // DevKitC-1 v1.0 RGB LED.
 #define BOARD_LED_GPIO          48
 #define BOARD_LED_COUNT         1
-#define BOARD_LED_COLOR_FORMAT  LED_STRIP_COLOR_COMPONENT_FMT_RGB
+#define BOARD_LED_COLOR_FORMAT  LED_STRIP_COLOR_COMPONENT_FMT_GRB
 
 // Optional external SD card pins (not required for the voice assistant).
 #define BOARD_SD_CLK            40
