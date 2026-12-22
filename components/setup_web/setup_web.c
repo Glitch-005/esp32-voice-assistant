@@ -731,8 +731,10 @@ static esp_err_t post_save(httpd_req_t *req)
     // One voice: if the board's messages aren't in the selected voice (a new voice, or the
     // first save with an API key), record them now. The page shows the progress.
     bool recording = false;
+    char selected_pack[32];
+    voicepack_selected_pack(selected_pack, sizeof(selected_pack));
     if (err == ESP_OK && settings_has_api_key() && !voicepack_matches_selected() &&
-        !(voicepack_pending() && strcmp(voicepack_progress_voice(), settings_get_voice()) == 0)) {
+        !(voicepack_pending() && strcmp(voicepack_progress_voice(), selected_pack) == 0)) {
         recording = voicepack_request(false) == ESP_OK;
     } else if (err == ESP_OK && style_changed && settings_has_api_key() && voicepack_matches_selected()) {
         recording = voicepack_request(true) == ESP_OK;     // same voice, new accent: record the messages again
