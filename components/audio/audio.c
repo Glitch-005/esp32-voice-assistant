@@ -25,7 +25,7 @@ static const char *TAG = "audio";
 
 #define PLAY_BUF_BYTES       (512 * 1024)
 #define CHUNK_BYTES          1024             // 512 mono int16 samples
-#define PREBUFFER_MS         250
+#define PREBUFFER_MS         120
 #define PREBUFFER_BYTES      (16000 * 2 * PREBUFFER_MS / 1000)
 #define MIC_READ_FRAMES      256
 #define VOICE_RING           64
@@ -149,14 +149,14 @@ static void prime_output(void)
     int still = 0;
     for (int i = 0; i < 15 && !s_flush; ++i) {
         size_t have = xStreamBufferBytesAvailable(s_play);
-        if (have >= 16000 * 2 / 5) break;  // 200 ms
+        if (have >= 16000 * 2 * 80 / 1000) break;  // 80 ms
         still = have == last ? still + 1 : 0;
         if (still >= 3) break;
         last = have;
         vTaskDelay(pdMS_TO_TICKS(20));
     }
     static const int16_t silence[256] = { 0 };
-    for (int ms = 0; ms < 120; ms += 16) {
+    for (int ms = 0; ms < 32; ms += 16) {
         if (write_stereo(silence, 256) != ESP_OK) break;
     }
 }
@@ -268,7 +268,7 @@ esp_err_t audio_init(void)
     if (!s_play) return ESP_ERR_NO_MEM;
 
     esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "audio_play", &s_pm_lock);
-    if (xTaskCreatePinnedToCoreWithCaps(play_task, "audio_play", 4096, NULL, 7, NULL, 1,
+    if (xTaskCreatePinnedToCoreWithCaps(play_task, "audio_play", 4096, NULL, 5, NULL, 1,
                                         MALLOC_CAP_SPIRAM) != pdPASS) {
         if (xTaskCreatePinnedToCore(play_task, "audio_play", 4096, NULL, 7, NULL, 1) != pdPASS) { // fallback: internal RAM only if PSRAM stack allocation fails
             return ESP_FAIL;
