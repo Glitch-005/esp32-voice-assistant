@@ -148,7 +148,9 @@ static void ring_task(void *arg)
     audio_wait_idle(5000);
     while (!s_stop && now_ms() - start < limit_s * 1000LL) {
         for (int b = 0; b < 3 && !s_stop; b++) {              // beep beep beep
+            audio_stream_begin();
             audio_play_16k(s_beep, sizeof(s_beep) / sizeof(s_beep[0]));
+            audio_stream_end();
             vTaskDelay(pdMS_TO_TICKS(250));
         }
         for (int i = 0; i < 12 && !s_stop; i++) vTaskDelay(pdMS_TO_TICKS(100));   // pause: room to say "Jarvis"
