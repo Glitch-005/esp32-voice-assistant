@@ -118,7 +118,32 @@ static void on_transcript(const char *role, const char *text, void *ctx)
     else transcripts_assistant(text);
 }
 
-/** System instruction for each conversation: persona, today's date, tool guidance, memory. */
+/** Fixed language instructions for Gemini conversations; device prompt recordings are separate. */
+static const char *conversation_language_instruction(void)
+{
+    const char *language = settings_get_conversation_language();
+    if (strcmp(language, "ar-fusha") == 0) {
+        return "LANGUAGE REQUIREMENT: Speak and respond only in clear, natural Modern Standard Arabic "
+               "(العربية الفصحى المعاصرة). Do not use Egyptian colloquial Arabic or other dialects. "
+               "Understand the user even if they speak colloquially, but answer in Modern Standard Arabic.\n";
+    }
+    if (strcmp(language, "ar-egyptian") == 0) {
+        return "LANGUAGE REQUIREMENT: Speak and respond only in natural Egyptian Arabic (العامية المصرية / Masri). "
+               "Use everyday Egyptian vocabulary and phrasing, not Modern Standard Arabic or another Arabic dialect.\n";
+    }
+    return "LANGUAGE REQUIREMENT: Speak and respond in English. Do not switch languages unless the user explicitly asks you to.\n";
+}
+
+/** Gemini Live supports Egyptian Arabic audio; the instruction distinguishes MSA from Masri. */
+static const char *conversation_language_code(void)
+{
+    const char *language = settings_get_conversation_language();
+    if (strcmp(language, "ar-fusha") == 0 || strcmp(language, "ar-egyptian") == 0) return "ar-EG";
+    const char *region = settings_get_language();
+    return region[0] ? region : "en-US";
+}
+
+/** System instruction for each conversation: persona, date, language, tools and memory. */
 static char *build_instruction(bool google_search, bool proactive)
 {
     char now[64] = "unknown";
@@ -134,6 +159,7 @@ static char *build_instruction(bool google_search, bool proactive)
         clocks = NULL;
     }
     const char *tools = tools_system_instruction();
+    const char *language_instruction = conversation_language_instruction();
     char update_note[256] = "", newver[48], style[SETTINGS_STYLE_MAX + 80];
     settings_style_instruction(style, sizeof(style));
     if (ota_should_mention(newver, sizeof(newver))) {
@@ -143,7 +169,7 @@ static char *build_instruction(bool google_search, bool proactive)
                  newver);
     }
     size_t len = 2048 + strlen(tools) + strlen(update_note) + strlen(style) + (appts ? strlen(appts) : 0) +
-                 (clocks ? strlen(clocks) : 0);
+                 (clocks ? strlen(clocks) : 0) + strlen(language_instruction) + 4;
     char *buf = malloc(len);
     if (buf) {
         snprintf(buf, len,
@@ -178,6 +204,8 @@ static char *build_instruction(bool google_search, bool proactive)
             size_t used = strlen(buf);
             snprintf(buf + used, len - used, "\nRemember: %s", style);   // repeated last, so it sticks
         }
+        size_t used = strlen(buf);
+        snprintf(buf + used, len - used, "\n%s", language_instruction);  // final, highest-priority language rule
     }
     free(appts);
     free(clocks);
@@ -667,7 +695,7 @@ static esp_err_t start_session(bool google_search, bool proactive, bool retry)
         .proactive_audio = proactive,
         .google_search = google_search,
         .keep_buffered_audio = retry,
-        .language_code = s_lang_retry ? NULL : settings_get_language(),
+        .language_code = s_lang_retry ? NULL : conversation_language_code(),
     };
     s_try_search = google_search;
     s_try_proactive = proactive;
