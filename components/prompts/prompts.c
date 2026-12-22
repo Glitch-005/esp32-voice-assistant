@@ -205,6 +205,12 @@ static bool play_recorded(prompt_t p)
         total += n;
     }
     fclose(f);
+
+    // Recorded μ-law clips have no guaranteed trailing silence. Give I2S
+    // time to drain the final speech samples instead of leaving a clipped tail.
+    static const int16_t tail_silence[1280] = { 0 }; // 80 ms at 16 kHz
+    audio_play_16k(tail_silence, sizeof(tail_silence) / sizeof(tail_silence[0]));
+
     ESP_LOGI(TAG, "say %s (recorded, %.1f s)", IDS[p], total / 16000.0f);
     return total > 0;
 }
@@ -262,7 +268,7 @@ void prompts_say(prompt_t p)
     }
     // Quiet at night: status announcements wait (an almost-empty battery still warns).
     if (settings_quiet_now() && p != PROMPT_BATTERY_CRITICAL) {
-        ESP_LOGI(TAG, "kept quiet (night): %s", p < PROMPT_COUNT ? IDS[p] : "?");
+        ESP_LOGI(TAG, "kept quiet (night): %s", IDS[p]);
         return;
     }
     prompts_say_always(p);
