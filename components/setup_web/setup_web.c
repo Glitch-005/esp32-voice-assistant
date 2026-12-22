@@ -369,6 +369,18 @@ static esp_err_t get_root(httpd_req_t *req)
                   "if(m)l.value=m[1]})</script>");
     }
 
+    SEND(req, "<label for=conversation_language>Gemini conversation language</label>"
+              "<select id=conversation_language name=conversation_language>");
+    const char *conversation_language = settings_get_conversation_language();
+    SEND(req, "<option value=en");
+    if (strcmp(conversation_language, "en") == 0) SEND(req, " selected");
+    SEND(req, ">English</option><option value=ar-fusha");
+    if (strcmp(conversation_language, "ar-fusha") == 0) SEND(req, " selected");
+    SEND(req, ">Arabic (Modern Standard Arabic / الفصحى)</option><option value=ar-egyptian");
+    if (strcmp(conversation_language, "ar-egyptian") == 0) SEND(req, " selected");
+    SEND(req, ">Egyptian Arabic (العامية المصرية)</option></select>"
+              "<p class=note>Controls Gemini's spoken conversation language only. Jarvis's recorded Puck prompts stay unchanged.</p>");
+
     SEND(req, "<label for=model>Gemini model</label><input id=model name=model maxlength=63 "
               "spellcheck=false autocomplete=off value=\"");
     send_escaped(req, settings_get_model());
@@ -683,6 +695,11 @@ static esp_err_t post_save(httpd_req_t *req)
         err |= settings_set_language(val);
         gemini_live_language_unknown();                    // find out afresh whether the model takes it
         style_changed = true;
+    }
+    if (form_field(body, "conversation_language", val, sizeof(val)) &&
+        strcmp(val, settings_get_conversation_language()) != 0) {
+        err |= settings_set_conversation_language(val);
+        gemini_live_language_unknown();
     }
     if (form_field(body, "units", val, sizeof(val)) && val[0]) {
         err |= settings_set_fahrenheit(val[0] == 'F');
