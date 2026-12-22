@@ -151,10 +151,12 @@ static void play_message(const char *path)
     leds_state_t before = leds_get();
     leds_set(LEDS_SPEAKING);
     s_state = ST_PLAYING;
+    audio_stream_begin();
     audio_play_16k(s_chime, sizeof(s_chime) / sizeof(s_chime[0]));
     static const int16_t gap[16000 / 4] = {0};                 // 0.25 s after the chime
     audio_play_16k(gap, sizeof(gap) / sizeof(gap[0]));
     play_file(path);
+    audio_stream_end();
     audio_wait_idle(MAX_SECONDS * 1000);
     leds_set(before == LEDS_SPEAKING ? LEDS_OFF : before);
 }
