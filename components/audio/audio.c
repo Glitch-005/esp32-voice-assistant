@@ -42,6 +42,7 @@ static volatile bool s_streaming;
 static volatile int s_volume = 70;
 static float s_level_db[1] = { -96.0f };
 static esp_pm_lock_handle_t s_pm_lock;
+static bool s_pm_locked;
 static char s_health[128] = "nothing played yet";
 
 static struct {
@@ -144,7 +145,6 @@ static esp_err_t write_stereo(const int16_t *mono, size_t samples)
 
 static void prime_output(void)
 {
-    if (s_pm_lock) esp_pm_lock_acquire(s_pm_lock);
     size_t last = 0;
     int still = 0;
     for (int i = 0; i < 15 && !s_flush; ++i) {
@@ -218,20 +218,21 @@ static void play_task(void *arg)
         if (n == 0) {
             if (s_writing) strlcpy(s_health, "playback completed", sizeof(s_health));
             s_writing = false;
-            if (s_pm_lock && xTaskGetTickCount() - last_audio > pdMS_TO_TICKS(1200)) {
+            if (s_pm_lock && s_pm_locked &&
+                xTaskGetTickCount() - last_audio > pdMS_TO_TICKS(1200)) {
                 esp_pm_lock_release(s_pm_lock);
+                s_pm_locked = false;
             }
             continue;
         }
 
-        s_writing = true;
-        if (s_pm_lock) {
-            // Acquire only once per utterance; release after the idle period.
-            static bool locked;
-            if (!locked) {
+        if (!s_writing) {
+            s_writing = true;
+            if (s_pm_lock && !s_pm_locked) {
                 esp_pm_lock_acquire(s_pm_lock);
-                locked = true;
+                s_pm_locked = true;
             }
+            prime_output();
         }
         n &= ~(size_t)1;
         note_voice(chunk, n / sizeof(int16_t), esp_timer_get_time());
