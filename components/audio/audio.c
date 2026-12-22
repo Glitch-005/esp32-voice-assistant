@@ -204,11 +204,20 @@ static void play_task(void *arg)
             xStreamBufferReset(s_play);
             s_flush = false;
         }
-        if (!s_writing && s_streaming && xStreamBufferBytesAvailable(s_play) > 0) {
+        // Always prebuffer the beginning of a playback burst, not only
+        // Gemini streams. Short prompts and timer beeps can otherwise start
+        // with just one 32 ms chunk and underrun while the producer/task wakes.
+        if (!s_writing && xStreamBufferBytesAvailable(s_play) > 0) {
             TickType_t t0 = xTaskGetTickCount();
-            while (s_streaming && !s_flush &&
+            size_t last = 0;
+            int stable = 0;
+            while (!s_flush &&
                    xStreamBufferBytesAvailable(s_play) < PREBUFFER_BYTES &&
                    xTaskGetTickCount() - t0 < pdMS_TO_TICKS(PREBUFFER_MS)) {
+                size_t have = xStreamBufferBytesAvailable(s_play);
+                stable = have == last ? stable + 1 : 0;
+                if (stable >= 3) break;
+                last = have;
                 vTaskDelay(pdMS_TO_TICKS(20));
             }
             if (s_flush) continue;
