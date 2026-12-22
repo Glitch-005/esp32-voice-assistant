@@ -32,6 +32,7 @@ const char *voicepack_active_voice(void);
 const char *voicepack_conversation_voice(void);
 /** True if a complete recorded set in the selected voice is in use. */
 bool voicepack_matches_selected(void);
+void voicepack_selected_pack(char *buf, size_t len);
 
 /** Recording only starts when this says the device is free (not in a conversation). */
 void voicepack_set_gate(bool (*can_start)(void));
