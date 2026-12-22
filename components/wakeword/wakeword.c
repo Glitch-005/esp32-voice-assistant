@@ -139,7 +139,7 @@ esp_err_t wakeword_start(const wakeword_config_t *cfg)
 
     // Below the web server / networking priorities so setup stays responsive.
     xTaskCreatePinnedToCore(feed_task, "afe_feed", 8 * 1024, NULL, 4, NULL, 0);
-    xTaskCreatePinnedToCore(fetch_task, "afe_fetch", 8 * 1024, NULL, 4, NULL, 1);
+    xTaskCreatePinnedToCore(fetch_task, "afe_fetch", 8 * 1024, NULL, 6, NULL, 1);
     return ESP_OK;
 }
 
