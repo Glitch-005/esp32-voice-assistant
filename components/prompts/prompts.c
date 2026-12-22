@@ -214,7 +214,13 @@ static void prompts_task(void *arg)
     prompt_t p;
     for (;;) {
         xQueueReceive(s_queue, &p, portMAX_DELAY);
-        if (play_recorded(p)) continue;
+        // System clips are short chunks; prebuffer them like Gemini streams so
+        // AFE/network scheduling cannot starve the speaker between chunks.
+        audio_stream_begin();
+        if (play_recorded(p)) {
+            audio_stream_end();
+            continue;
+        }
         // Built-in clips are IMA ADPCM (4 bits/sample) to keep the firmware small.
         EXT_RAM_BSS_ATTR static int16_t pcm[1024];
         const uint8_t *enc = CLIPS[p].start;
@@ -226,6 +232,7 @@ static void prompts_task(void *arg)
             size_t n = bytes - off < 512 ? bytes - off : 512;
             audio_play_16k(pcm, dsp_adpcm_decode(&st, enc + off, n, pcm));
         }
+        audio_stream_end();
     }
 }
 
