@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include <string.h>
-#include <stdlib.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "esp_log.h"
 #include "esp_heap_caps.h"
@@ -20,17 +18,6 @@ static esp_afe_sr_data_t *s_data;
 static wakeword_config_t s_cfg;
 static volatile bool s_conversing;
 static volatile bool s_allow_while_playing;   // alarm ringing: "Jarvis" stops it
-
-// Keep network/WebSocket sends out of the time-critical AFE fetch task.
-#define AUDIO_DISPATCH_BUFFERS 8
-typedef struct {
-    int16_t *pcm;
-    size_t capacity_samples;
-    size_t samples;
-    bool speech;
-} audio_dispatch_frame_t;
-static QueueHandle_t s_audio_free;
-static QueueHandle_t s_audio_pending;
 
 // Capture (microphone test)
 static struct {
@@ -79,21 +66,6 @@ static void feed_task(void *arg)
     }
 }
 
-static void audio_dispatch_task(void *arg)
-{
-    for (;;) {
-        audio_dispatch_frame_t *frame = NULL;
-        if (xQueueReceive(s_audio_pending, &frame, portMAX_DELAY) == pdTRUE && frame) {
-            // The callback can wait on the Gemini send lock or network. This task
-            // absorbs that latency so AFE fetch can keep draining its ringbuffer.
-            if (s_conversing && s_cfg.on_audio) {
-                s_cfg.on_audio(frame->pcm, frame->samples, frame->speech, s_cfg.ctx);
-            }
-            xQueueSend(s_audio_free, &frame, portMAX_DELAY);
-        }
-    }
-}
-
 static void fetch_task(void *arg)
 {
     for (;;) {
@@ -123,28 +95,8 @@ static void fetch_task(void *arg)
             continue;
         }
         if (s_conversing && s_cfg.on_audio) {
-            audio_dispatch_frame_t *frame = NULL;
-            size_t samples = res->data_size / sizeof(int16_t);
-            if (xQueueReceive(s_audio_free, &frame, 0) == pdTRUE && frame) {
-                if (samples <= frame->capacity_samples) {
-                    memcpy(frame->pcm, res->data, res->data_size);
-                    frame->samples = samples;
-                    frame->speech = (res->vad_state == VAD_SPEECH);
-                    if (xQueueSend(s_audio_pending, &frame, 0) != pdTRUE) {
-                        xQueueSend(s_audio_free, &frame, 0);
-                    }
-                } else {
-                    ESP_LOGW(TAG, "AFE frame too large for audio dispatch buffer (%u > %u samples)",
-                             (unsigned)samples, (unsigned)frame->capacity_samples);
-                    xQueueSend(s_audio_free, &frame, 0);
-                }
-            } else {
-                // Never block AFE fetch waiting for a slow network sender.
-                static unsigned dropped;
-                if ((++dropped % 50) == 1) {
-                    ESP_LOGW(TAG, "audio dispatch queue full; dropping mic frame (%u dropped)", dropped);
-                }
-            }
+            s_cfg.on_audio(res->data, res->data_size / sizeof(int16_t),
+                           res->vad_state == VAD_SPEECH, s_cfg.ctx);
         }
     }
 }
@@ -185,30 +137,9 @@ esp_err_t wakeword_start(const wakeword_config_t *cfg)
     s_afe->print_pipeline(s_data);
     ESP_LOGI(TAG, "listening for '%s'", CONFIG_VA_WAKENET_KEYWORD);
 
-    // AFE fetch output is copied into a small PSRAM pool. A separate task performs
-    // Gemini/WebSocket sends, which may block without starving AFE's fetch ringbuffer.
-    const size_t dispatch_capacity = (size_t)s_afe->get_feed_chunksize(s_data) *
-                                     (size_t)s_afe->get_feed_channel_num(s_data) * 2;
-    s_audio_free = xQueueCreate(AUDIO_DISPATCH_BUFFERS, sizeof(audio_dispatch_frame_t *));
-    s_audio_pending = xQueueCreate(AUDIO_DISPATCH_BUFFERS, sizeof(audio_dispatch_frame_t *));
-    if (!s_audio_free || !s_audio_pending) return ESP_ERR_NO_MEM;
-    for (int i = 0; i < AUDIO_DISPATCH_BUFFERS; ++i) {
-        audio_dispatch_frame_t *frame = calloc(1, sizeof(*frame));
-        if (!frame) return ESP_ERR_NO_MEM;
-        frame->pcm = heap_caps_malloc(dispatch_capacity * sizeof(int16_t), MALLOC_CAP_SPIRAM);
-        if (!frame->pcm) return ESP_ERR_NO_MEM;
-        frame->capacity_samples = dispatch_capacity;
-        if (xQueueSend(s_audio_free, &frame, 0) != pdTRUE) return ESP_FAIL;
-    }
-
-    // Fetch remains high priority; the network sender runs separately at lower priority.
-    if (xTaskCreatePinnedToCore(feed_task, "afe_feed", 8 * 1024, NULL, 4, NULL, 0) != pdPASS ||
-        xTaskCreatePinnedToCore(fetch_task, "afe_fetch", 8 * 1024, NULL, 6, NULL, 1) != pdPASS ||
-        xTaskCreatePinnedToCore(audio_dispatch_task, "audio_dispatch", 6 * 1024, NULL, 3, NULL, 1) != pdPASS) {
-        return ESP_FAIL;
-    }
-    ESP_LOGI(TAG, "AFE audio dispatch pool ready (%d buffers, %u samples each)",
-             AUDIO_DISPATCH_BUFFERS, (unsigned)dispatch_capacity);
+    // Below the web server / networking priorities so setup stays responsive.
+    xTaskCreatePinnedToCore(feed_task, "afe_feed", 8 * 1024, NULL, 4, NULL, 0);
+    xTaskCreatePinnedToCore(fetch_task, "afe_fetch", 8 * 1024, NULL, 6, NULL, 1);
     return ESP_OK;
 }
 
