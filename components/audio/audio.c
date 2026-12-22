@@ -270,7 +270,7 @@ esp_err_t audio_init(void)
     esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "audio_play", &s_pm_lock);
     if (xTaskCreatePinnedToCoreWithCaps(play_task, "audio_play", 4096, NULL, 7, NULL, 1,
                                         MALLOC_CAP_SPIRAM) != pdPASS) {
-        if (xTaskCreatePinnedToCore(play_task, "audio_play", 4096, NULL, 7, NULL, 1) != pdPASS) {
+        if (xTaskCreatePinnedToCore(play_task, "audio_play", 4096, NULL, 7, NULL, 1) != pdPASS) { // fallback: internal RAM only if PSRAM stack allocation fails
             return ESP_FAIL;
         }
     }
