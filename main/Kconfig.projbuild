@@ -39,11 +39,11 @@ menu "Voice Assistant"
 
     config VA_AFE_INPUT_FORMAT
         string "AFE input channel layout"
-        default "MMNR"
+        default "M"
         help
-            One letter per I2S channel from the ES7210: M = microphone,
-            R = playback reference (for echo cancellation), N = unused.
-            TODO: verify against the board schematic.
+            This board has one INMP441 microphone and no hardware playback-reference
+            channel. Use M for mono microphone input; acoustic echo cancellation
+            requiring a reference channel is not available in this configuration.
 
     config VA_IDLE_TIMEOUT_S
         int "End session after N seconds of silence"
