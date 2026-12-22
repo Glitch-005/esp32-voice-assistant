@@ -41,6 +41,10 @@ esp_err_t settings_set_style(const char *style);
  *  "en-US"), or "" for the model's default. */
 const char *settings_get_language(void);
 esp_err_t settings_set_language(const char *code);
+
+/** Fixed language for Gemini conversations: en, ar-fusha, or ar-egyptian. */
+const char *settings_get_conversation_language(void);
+esp_err_t settings_set_conversation_language(const char *language);
 /** The style as a sentence for a system instruction ("" if none). */
 void settings_style_instruction(char *buf, size_t len);
 
