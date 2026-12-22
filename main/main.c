@@ -755,8 +755,7 @@ void app_main(void)
     net_power_save(true);
 
     if (storage_init() == ESP_OK) {
-        // microSD card (optional): new recordings go there. DAT3 high selects SD mode.
-        if (aerr == ESP_OK) audio_expander_set(BOARD_EXP_SD_D3, true);
+        // microSD card (optional): this board uses the native 1-bit SDMMC interface.
         storage_sd_init();
         diag_set_status("sd card", storage_sd_status());
         transcripts_init();                    // conversation transcripts on the card (text)
