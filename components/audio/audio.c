@@ -25,7 +25,7 @@ static const char *TAG = "audio";
 
 #define PLAY_BUF_BYTES       (512 * 1024)
 #define CHUNK_BYTES          1024             // 512 mono int16 samples
-#define PREBUFFER_MS         8000
+#define PREBUFFER_MS         250
 #define PREBUFFER_BYTES      (16000 * 2 * PREBUFFER_MS / 1000)
 #define MIC_READ_FRAMES      256
 #define VOICE_RING           64
@@ -287,7 +287,6 @@ size_t audio_read_raw(int16_t *buf, size_t frames, int channels, uint32_t timeou
     uint32_t timeout_ms = timeout_ticks == portMAX_DELAY
                         ? 1000 : (uint32_t)pdTICKS_TO_MS(timeout_ticks);
     size_t done = 0;
-    static int level_counter;
     double sum = 0;
     while (done < frames) {
         size_t want = frames - done;
@@ -304,13 +303,10 @@ size_t audio_read_raw(int16_t *buf, size_t frames, int channels, uint32_t timeou
             // Its signed 24-bit sample is MSB-aligned in the 32-bit I2S slot.
             int16_t sample = (int16_t)(s_mic_dma[2 * i] >> 16);
             buf[done + i] = sample;
-            if ((level_counter & 7) == 0) sum += (double)sample * sample;
+            sum += (double)sample * sample;
         }
-        if ((level_counter++ & 7) == 0) {
-            double rms = sqrt(sum / got) / 32768.0;
-            s_level_db[0] = rms > 1e-5 ? (float)(20.0 * log10(rms)) : -96.0f;
-            sum = 0;
-        }
+        double rms = sqrt(sum / got) / 32768.0;
+        s_level_db[0] = rms > 1e-5 ? (float)(20.0 * log10(rms)) : -96.0f;
         done += got;
         if (got < want) return done;
     }
