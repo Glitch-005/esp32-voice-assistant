@@ -50,6 +50,7 @@ typedef struct { const char *label; const char *posix; } tz_option_t;
 
 static const tz_option_t TZ_OPTIONS[] = {
     { "UTC",                          "UTC0" },
+    { "Egypt (Cairo)",                "EET-2EEST,M4.5.5/0,M10.5.4/24" },
     { "US Eastern (New York)",        "EST5EDT,M3.2.0,M11.1.0" },
     { "US Central (Chicago)",         "CST6CDT,M3.2.0,M11.1.0" },
     { "US Mountain (Denver)",         "MST7MDT,M3.2.0,M11.1.0" },
