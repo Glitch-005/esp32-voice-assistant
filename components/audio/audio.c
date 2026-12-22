@@ -355,6 +355,7 @@ esp_err_t audio_play(const int16_t *pcm, size_t samples)
     return ESP_OK;
 }
 
+void audio_stream_begin(void) { s_streaming = true; }
 void audio_stream_end(void) { s_streaming = false; }
 
 void audio_flush_playback(void)
