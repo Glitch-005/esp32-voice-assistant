@@ -23,8 +23,8 @@
 #define BOARD_I2S_SAMPLE_RATE   16000
 #define BOARD_MIC_CHANNELS      1
 
-// DevKitC-1 v1.1 RGB LED. If your board is v1.0, its LED is on GPIO48 instead.
-#define BOARD_LED_GPIO          38
+// DevKitC-1 v1.0 RGB LED.
+#define BOARD_LED_GPIO          48
 #define BOARD_LED_COUNT         1
 #define BOARD_LED_COLOR_FORMAT  LED_STRIP_COLOR_COMPONENT_FMT_RGB
 
