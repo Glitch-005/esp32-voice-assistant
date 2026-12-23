@@ -28,6 +28,7 @@ static const char *const HOSTS[] = { "de1.api.radio-browser.info", "fi1.api.radi
 static TaskHandle_t s_task;
 static volatile bool s_stop, s_playing;
 static bool s_next_repeat = true, s_repeat_stream = true;
+EXT_RAM_BSS_ATTR static char s_next_url[400], s_next_name[96];
 // In PSRAM: internal RAM is scarce.
 EXT_RAM_BSS_ATTR static char s_url[400], s_name[96];
 EXT_RAM_BSS_ATTR static char s_status[160];
@@ -418,8 +419,6 @@ esp_err_t media_init(void)
     return xTaskCreateWithCaps(player_task, "media", 8192, NULL, 5, &s_task, MALLOC_CAP_SPIRAM) == pdPASS
                ? ESP_OK : ESP_ERR_NO_MEM;
 }
-
-EXT_RAM_BSS_ATTR static char s_next_url[400], s_next_name[96];
 
 esp_err_t media_select(const char *uuid, const char *name)
 {
