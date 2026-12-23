@@ -401,6 +401,14 @@ static cJSON *tool_handler(const char *name, const cJSON *args)
         leds_set(LEDS_LISTENING);
         return r;
     }
+    if (strcmp(name, "stop_media_playback") == 0) {
+        bool was_playing = media_playing();
+        media_stop();
+        cJSON *r = cJSON_CreateObject();
+        cJSON_AddBoolToObject(r, "stopped", was_playing);
+        cJSON_AddStringToObject(r, "status", was_playing ? "Playback is stopping." : "No media is currently playing.");
+        return r;
+    }
     if (strcmp(name, "play_radio_station") == 0) {
         leds_set(LEDS_THINKING);
         cJSON *r = cJSON_CreateObject();
