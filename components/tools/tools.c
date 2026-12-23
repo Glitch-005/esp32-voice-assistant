@@ -175,6 +175,11 @@ cJSON *tools_declarations(void)
     param(props, "id", "STRING", "The station's id from the search.");
     param(props, "name", "STRING", "The station's name, as you'd say it.");
 
+    function(decls, "stop_media_playback",
+             "Immediately stop any currently playing internet radio or music stream on the speaker. "
+             "Call whenever the user asks to stop, pause or turn off the radio or music.",
+             NULL, NULL, 0);
+
     cJSON *tools = cJSON_CreateArray();
     cJSON *t = cJSON_CreateObject();
     clock_tool_declarations(decls);
@@ -238,6 +243,8 @@ const char *tools_system_instruction(void)
         "Music: when asked to play a genre, mood or style of music, call find_music_station with it, pick a "
         "playable station (the first is usually best) and play it with play_radio_station, saying the station "
         "name in a few words first. If nothing playable is found, suggest a close genre.\n"
+        "Stopping media: if the user says stop, pause, turn off or end the radio or music, immediately call "
+        "stop_media_playback. Confirm briefly that playback has stopped. Do not end the conversation unless asked.\n"
         "Study mode: when the user says \"study mode\" or asks for help studying, ask the topic (and level or "
         "exam, if useful) unless given. Then tutor out loud: give a short overview in plain words, then teach "
         "one small idea at a time and check it with one question at a time (mix recall, short explanation and "
