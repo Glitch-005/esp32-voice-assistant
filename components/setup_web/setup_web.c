@@ -287,7 +287,7 @@ static esp_err_t get_root(httpd_req_t *req)
 
     SEND(req, "<label for=name>Assistant name</label><input id=name name=name maxlength=31 value=\"");
     send_escaped(req, settings_get_name());
-    SEND(req, "\\"><p class=note>What the assistant calls itself.</p>");
+    SEND(req, "\"><p class=note>What the assistant calls itself.</p>");
 
     SEND(req, "<label for=wake_word>Wake word</label><select id=wake_word name=wake_word>");
     const char *wake_word = settings_get_wake_word();
