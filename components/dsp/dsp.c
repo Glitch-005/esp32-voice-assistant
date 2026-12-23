@@ -105,7 +105,6 @@ void dsp_any_reset(dsp_any_resampler_t *r, int in_rate)
 size_t dsp_any_to_16k(dsp_any_resampler_t *r, const int16_t *in, size_t n, int16_t *out)
 {
     const double step = r->in_rate / 16000.0;
-    const double fc = 7200.0 / r->in_rate;           // below 8 kHz (16 kHz Nyquist) and the input's
     const int half = DSP_ANY_TAPS / 2;
     // Work on [history | input] without copying: sample k of the joined signal.
     #define AT(k) ((k) < r->have ? r->hist[DSP_ANY_TAPS - r->have + (k)] : in[(k) - r->have])
