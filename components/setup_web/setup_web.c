@@ -285,7 +285,7 @@ static esp_err_t get_root(httpd_req_t *req)
     }
     SEND(req, "</select>");
 
-    SEND(req, "<label for=name>Assistant name</label><input id=name name=name maxlength=31 value=\\\"");
+    SEND(req, "<label for=name>Assistant name</label><input id=name name=name maxlength=31 value=\"");
     send_escaped(req, settings_get_name());
     SEND(req, "\\"><p class=note>What the assistant calls itself.</p>");
 
@@ -296,9 +296,9 @@ static esp_err_t get_root(httpd_req_t *req)
     };
     for (size_t i = 0; i < sizeof(WAKE_WORDS) / sizeof(WAKE_WORDS[0]); i++) {
         bool selected = strcmp(wake_word, WAKE_WORDS[i][0]) == 0;
-        SEND(req, "<option value=\\\"");
+        SEND(req, "<option value=\"");
         SEND(req, WAKE_WORDS[i][0]);
-        SEND(req, selected ? "\\\" selected>" : "\\\">");
+        SEND(req, selected ? "\" selected>" : "\">");
         SEND(req, WAKE_WORDS[i][1]);
         SEND(req, "</option>");
     }
