@@ -94,7 +94,10 @@ static esp_err_t init_i2s(void)
     if (err != ESP_OK) return err;
 
     i2s_chan_config_t spk_chan = I2S_CHANNEL_DEFAULT_CONFIG(BOARD_SPK_I2S_PORT, I2S_ROLE_MASTER);
-    spk_chan.dma_desc_num = 6;
+    // Give TX a deeper DMA queue than RX. Gemini/network scheduling can pause
+    // the playback task briefly; 12 x 256 stereo frames provides 192 ms of
+    // hardware-side buffering without changing the 16 kHz audio format.
+    spk_chan.dma_desc_num = 12;
     spk_chan.dma_frame_num = MIC_READ_FRAMES;
     err = i2s_new_channel(&spk_chan, &s_spk_tx, NULL);
     if (err != ESP_OK) return err;
@@ -277,7 +280,7 @@ esp_err_t audio_init(void)
     if (!s_play) return ESP_ERR_NO_MEM;
 
     esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "audio_play", &s_pm_lock);
-    if (xTaskCreatePinnedToCoreWithCaps(play_task, "audio_play", 4096, NULL, 5, NULL, 1,
+    if (xTaskCreatePinnedToCoreWithCaps(play_task, "audio_play", 4096, NULL, 7, NULL, 1,
                                         MALLOC_CAP_SPIRAM) != pdPASS) {
         if (xTaskCreatePinnedToCore(play_task, "audio_play", 4096, NULL, 7, NULL, 1) != pdPASS) { // fallback: internal RAM only if PSRAM stack allocation fails
             return ESP_FAIL;
