@@ -195,19 +195,30 @@ esp_err_t media_select_track(const char *identifier, const char *title)
         if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
               (*p >= '0' && *p <= '9') || *p == '-' || *p == '_' || *p == '.')) return ESP_ERR_INVALID_ARG;
     }
-    char idenc[128], path[192];
+    char idenc[128], path[224];
     url_encode(identifier, idenc, sizeof(idenc));
-    snprintf(path, sizeof(path), "/metadata/%s", idenc);
+    snprintf(path, sizeof(path), "/metadata/%s/metadata", idenc);
     char *json = archive_get(path);
     if (!json) return ESP_ERR_NOT_FOUND;
-    cJSON *root = cJSON_Parse(json);
+    cJSON *meta_root = cJSON_Parse(json);
     free(json);
-    if (!root) return ESP_ERR_INVALID_RESPONSE;
-    const cJSON *metadata = cJSON_GetObjectItem(root, "metadata");
+    if (!meta_root) return ESP_ERR_INVALID_RESPONSE;
+    const cJSON *metadata = cJSON_GetObjectItem(meta_root, "result");
+    if (!cJSON_IsObject(metadata)) metadata = meta_root;
     const char *license = cJSON_GetStringValue(cJSON_GetObjectItem(metadata, "licenseurl"));
-    const cJSON *files = cJSON_GetObjectItem(root, "files");
-    if (!archive_license_ok(license) || !cJSON_IsArray(files)) {
-        cJSON_Delete(root);
+    bool license_ok = archive_license_ok(license);
+    cJSON_Delete(meta_root);
+    if (!license_ok) return ESP_ERR_NOT_SUPPORTED;
+
+    snprintf(path, sizeof(path), "/metadata/%s/files?count=100", idenc);
+    json = archive_get(path);
+    if (!json) return ESP_ERR_NOT_FOUND;
+    cJSON *files_root = cJSON_Parse(json);
+    free(json);
+    if (!files_root) return ESP_ERR_INVALID_RESPONSE;
+    const cJSON *files = cJSON_IsArray(files_root) ? files_root : cJSON_GetObjectItem(files_root, "result");
+    if (!cJSON_IsArray(files)) {
+        cJSON_Delete(files_root);
         return ESP_ERR_NOT_SUPPORTED;
     }
 
@@ -223,12 +234,12 @@ esp_err_t media_select_track(const char *identifier, const char *title)
         }
     }
     if (!filename) {
-        cJSON_Delete(root);
+        cJSON_Delete(files_root);
         return ESP_ERR_NOT_SUPPORTED;
     }
     char file_copy[120], fileenc[360], url[400];
     strlcpy(file_copy, filename, sizeof(file_copy));
-    cJSON_Delete(root);
+    cJSON_Delete(files_root);
     url_encode(file_copy, fileenc, sizeof(fileenc));
     if (snprintf(url, sizeof(url), "https://archive.org/download/%s/%s", idenc, fileenc) >= (int)sizeof(url))
         return ESP_ERR_INVALID_SIZE;
