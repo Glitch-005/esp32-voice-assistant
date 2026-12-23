@@ -10,6 +10,7 @@
 #include "model_path.h"
 #include "audio.h"
 #include "wakeword.h"
+#include "settings.h"
 
 static const char *TAG = "wakeword";
 
@@ -116,12 +117,13 @@ esp_err_t wakeword_start(const wakeword_config_t *cfg)
     if (!afe_cfg) {
         return ESP_FAIL;
     }
-    afe_cfg->wakenet_model_name = esp_srmodel_filter(models, ESP_WN_PREFIX,
-                                                     CONFIG_VA_WAKENET_KEYWORD);
+    const char *wake_word = settings_get_wake_word();
+    const char *model_keyword = strcmp(wake_word, "alexa") == 0 ? "alexa" :
+                                strcmp(wake_word, "hiesp") == 0 ? "hiesp" : "jarvis";
+    afe_cfg->wakenet_model_name = esp_srmodel_filter(models, ESP_WN_PREFIX, model_keyword);
     if (!afe_cfg->wakenet_model_name) {
-        ESP_LOGE(TAG, "wake word model '%s' not found; enable it in menuconfig "
-                      "(ESP Speech Recognition > Load Multiple Wake Words)",
-                 CONFIG_VA_WAKENET_KEYWORD);
+        ESP_LOGE(TAG, "wake word model for '%s' not found; enable it in menuconfig "
+                      "(ESP Speech Recognition > Load Multiple Wake Words)", wake_word);
         afe_config_free(afe_cfg);
         return ESP_ERR_NOT_FOUND;
     }
@@ -135,7 +137,7 @@ esp_err_t wakeword_start(const wakeword_config_t *cfg)
         return ESP_FAIL;
     }
     s_afe->print_pipeline(s_data);
-    ESP_LOGI(TAG, "listening for '%s'", CONFIG_VA_WAKENET_KEYWORD);
+    ESP_LOGI(TAG, "listening for wake word: %s", wake_word);
 
     // Below the web server / networking priorities so setup stays responsive.
     xTaskCreatePinnedToCore(feed_task, "afe_feed", 8 * 1024, NULL, 4, NULL, 0);
