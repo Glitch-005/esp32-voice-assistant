@@ -126,11 +126,41 @@ static bool play_once(bool *played_something)
     int16_t *s16 = heap_caps_malloc((4608 * 16000 / 8000 + 8) * sizeof(int16_t), MALLOC_CAP_SPIRAM);
     esp_audio_simple_dec_handle_t dec = NULL;
     if (!in || !pcm || !mono || !s16) goto done;
-    if (esp_http_client_open(c, 0) != ESP_OK || esp_http_client_fetch_headers(c) < 0) {
+    if (esp_http_client_open(c, 0) != ESP_OK) {
         set_status("couldn't connect to %s", s_name);
         goto done;
     }
-    int status = esp_http_client_get_status_code(c);
+
+    // The streaming-reader API does not run the blocking perform() redirect
+    // loop. Follow station redirects explicitly before handing data to the decoder.
+    int status = 0;
+    int redirects = 0;
+    for (;;) {
+        if (esp_http_client_fetch_headers(c) < 0) {
+            set_status("couldn't connect to %s", s_name);
+            goto done;
+        }
+        status = esp_http_client_get_status_code(c);
+        if (status != 301 && status != 302 && status != 303 &&
+            status != 307 && status != 308) {
+            break;
+        }
+        if (redirects >= 5 || esp_http_client_set_redirection(c) != ESP_OK) {
+            char why[48];
+            snprintf(why, sizeof(why), "HTTP %d redirect", status);
+            set_status("the station's stream answered %s", why);
+            keep_trying = false;
+            goto done;
+        }
+        ESP_LOGI(TAG, "following stream redirect (%d/5)", redirects + 1);
+        esp_http_client_close(c);
+        if (esp_http_client_open(c, 0) != ESP_OK) {
+            set_status("couldn't connect to %s", s_name);
+            goto done;
+        }
+        redirects++;
+    }
+
     if (status != 200) {
         char why[48];
         snprintf(why, sizeof(why), "HTTP %d", status);
