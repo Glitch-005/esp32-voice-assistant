@@ -189,7 +189,7 @@ cJSON *tools_declarations(void)
 
     function(decls, "stop_media_playback",
              "Immediately stop any currently playing internet radio or music stream on the speaker. "
-             "Call whenever the user asks to stop, pause or turn off the radio or music.",
+             "Call whenever the user asks to stop or turn off the radio or music.",
              NULL, NULL, 0);
 
     cJSON *tools = cJSON_CreateArray();
@@ -257,7 +257,7 @@ const char *tools_system_instruction(void)
         "with play_music_track and say briefly that the song is starting. The catalogue is limited to items "
         "marked public-domain or CC0, so if nothing matches, say so honestly. For a genre, mood or style, "
         "continue using find_music_station and play_radio_station as before.\n"
-        "Stopping media: if the user says stop, pause, turn off or end the radio or music, immediately call "
+        "Stopping media: if the user says stop, turn off or end the radio or music, immediately call "
         "stop_media_playback. Confirm briefly that playback has stopped. Do not end the conversation unless asked.\n"
         "Study mode: when the user says \"study mode\" or asks for help studying, ask the topic (and level or "
         "exam, if useful) unless given. Then tutor out loud: give a short overview in plain words, then teach "
