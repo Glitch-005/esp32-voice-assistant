@@ -25,6 +25,8 @@ CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
 # Speech recognition (ESP-SR): "Jarvis" wake word, models in the "model" partition
 CONFIG_MODEL_IN_FLASH=y
 CONFIG_SR_WN_WN9_JARVIS_TTS=y
+CONFIG_SR_WN_WN9_ALEXA=y
+CONFIG_SR_WN_WN9_HIESP=y
 
 # Task stacks: headroom for logging (diagnostics log capture), JSON and TLS
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
