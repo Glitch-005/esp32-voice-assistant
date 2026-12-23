@@ -285,9 +285,24 @@ static esp_err_t get_root(httpd_req_t *req)
     }
     SEND(req, "</select>");
 
-    SEND(req, "<label for=name>Assistant name</label><input id=name name=name maxlength=31 value=\"");
+    SEND(req, "<label for=name>Assistant name</label><input id=name name=name maxlength=31 value=\\\"");
     send_escaped(req, settings_get_name());
-    SEND(req, "\"><p class=note>What the assistant calls itself. The wake word stays \"Jarvis\".</p>");
+    SEND(req, "\\"><p class=note>What the assistant calls itself.</p>");
+
+    SEND(req, "<label for=wake_word>Wake word</label><select id=wake_word name=wake_word>");
+    const char *wake_word = settings_get_wake_word();
+    static const char *const WAKE_WORDS[][2] = {
+        { "jarvis", "Jarvis" }, { "alexa", "Alexa" }, { "hiesp", "Hi, ESP" },
+    };
+    for (size_t i = 0; i < sizeof(WAKE_WORDS) / sizeof(WAKE_WORDS[0]); i++) {
+        bool selected = strcmp(wake_word, WAKE_WORDS[i][0]) == 0;
+        SEND(req, "<option value=\\\"");
+        SEND(req, WAKE_WORDS[i][0]);
+        SEND(req, selected ? "\\\" selected>" : "\\\">");
+        SEND(req, WAKE_WORDS[i][1]);
+        SEND(req, "</option>");
+    }
+    SEND(req, "</select><p class=note>Choose one wake word. Save, then restart the ESP32 to activate it.</p>");
 
     SEND(req, "<label for=location>Home location</label><input id=location name=location maxlength=63 "
               "placeholder='e.g. Boston, MA' value=\"");
@@ -674,6 +689,9 @@ static esp_err_t post_save(httpd_req_t *req)
     }
     if (form_field(body, "name", val, sizeof(val)) && val[0]) {
         err |= settings_set_name(val);
+    }
+    if (form_field(body, "wake_word", val, sizeof(val)) && val[0]) {
+        err |= settings_set_wake_word(val);
     }
     if (form_field(body, "voice", val, sizeof(val)) && val[0] && strcmp(val, settings_get_voice()) != 0) {
         err |= settings_set_voice(val);
