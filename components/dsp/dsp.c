@@ -2,6 +2,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include "esp_attr.h"
 #include "dsp.h"
 
 // ---------------------------------------------------------------- resampler
@@ -70,7 +71,8 @@ int16_t dsp_ulaw_decode(uint8_t u)
 
 // Coefficients are shared by the single media player task. Precomputing the
 // polyphase filter avoids dozens of sin/cos calls for every output sample.
-static float s_any_coeff[DSP_ANY_PHASES][DSP_ANY_TAPS];
+// Keep the 4 KiB polyphase table in PSRAM; internal DRAM is reserved for live voice.
+EXT_RAM_BSS_ATTR static float s_any_coeff[DSP_ANY_PHASES][DSP_ANY_TAPS];
 static int s_any_coeff_rate;
 
 static float sinc_tap(double x, double fc)
