@@ -107,7 +107,7 @@ int media_find_genre(const char *genre, media_station_t *out, int max)
 /** Fetch a small public Internet Archive API response. Caller frees the returned buffer. */
 static char *archive_get(const char *path)
 {
-    char url[1200];
+    char url[1900];
     if (snprintf(url, sizeof(url), "https://archive.org%s", path) >= (int)sizeof(url)) return NULL;
     esp_http_client_config_t cfg = {
         .url = url, .crt_bundle_attach = esp_crt_bundle_attach, .timeout_ms = 12000,
@@ -153,7 +153,7 @@ int media_find_tracks(const char *query, media_track_t *out, int max)
     clean[n] = 0;
     if (!n) return 0;
 
-    char lucene[320], encoded[960], path[1200];
+    char lucene[480], encoded[1440], path[1700];
     snprintf(lucene, sizeof(lucene),
         "mediatype:audio AND (title:\"%s\" OR creator:\"%s\") AND "
         "(licenseurl:http*creativecommons.org/publicdomain/zero/1.0* OR "
@@ -166,6 +166,7 @@ int media_find_tracks(const char *query, media_track_t *out, int max)
     if (!json) return -1;
     cJSON *root = cJSON_Parse(json);
     free(json);
+    if (!root) return -1;
     const cJSON *response = cJSON_GetObjectItem(root, "response");
     const cJSON *docs = cJSON_GetObjectItem(response, "docs");
     int count = 0;
@@ -201,6 +202,7 @@ esp_err_t media_select_track(const char *identifier, const char *title)
     if (!json) return ESP_ERR_NOT_FOUND;
     cJSON *root = cJSON_Parse(json);
     free(json);
+    if (!root) return ESP_ERR_INVALID_RESPONSE;
     const cJSON *metadata = cJSON_GetObjectItem(root, "metadata");
     const char *license = cJSON_GetStringValue(cJSON_GetObjectItem(metadata, "licenseurl"));
     const cJSON *files = cJSON_GetObjectItem(root, "files");
