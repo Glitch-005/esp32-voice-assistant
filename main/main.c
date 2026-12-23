@@ -49,6 +49,7 @@ typedef enum { EV_WAKE, EV_SESSION_ENDED, EV_SESSION_FAILED, EV_END_REQUESTED,
 static QueueHandle_t s_events;
 static volatile bool s_in_conversation;
 static volatile bool s_play_radio;             // a station was chosen: play it when the talk ends
+static volatile bool s_end_after_turn;          // wait for Gemini's final spoken sentence before ending
 static bool s_radio_on;
 
 static void on_wake(void *ctx)
@@ -70,6 +71,16 @@ static leds_state_t idle_state(void);
 static void post(app_event_t ev)
 {
     xQueueSend(s_events, &ev, 0);
+}
+
+// Tool calls happen before Gemini speaks its confirmation. End only after the
+// server marks that spoken turn complete, otherwise the reply can be cut off.
+static void on_gemini_turn_complete(void *ctx)
+{
+    if (s_end_after_turn) {
+        s_end_after_turn = false;
+        post(EV_END_REQUESTED);
+    }
 }
 
 // Optional session features some models reject. If the setup fails, retry without
@@ -383,7 +394,7 @@ static cJSON *tool_handler(const char *name, const cJSON *args)
             cJSON_AddStringToObject(r, "error", "Battery too low to update safely: plug in the charger first.");
         } else {
             ota_request_install();             // runs once the conversation has closed
-            post(EV_END_REQUESTED);
+            s_end_after_turn = true;
             cJSON_AddBoolToObject(r, "ok", true);
             cJSON_AddStringToObject(r, "instructions", "Say only \"Okay.\" The board announces the update itself.");
         }
@@ -399,7 +410,7 @@ static cJSON *tool_handler(const char *name, const cJSON *args)
             cJSON_AddStringToObject(r, "error", "That station has no stream I can play; try another one.");
         } else {
             s_play_radio = true;               // starts once the conversation has closed
-            post(EV_END_REQUESTED);
+            s_end_after_turn = true;
             cJSON_AddBoolToObject(r, "ok", true);
             cJSON_AddStringToObject(r, "instructions", "Say one short sentence about what's starting, then stop. "
                                     "The user says \"Jarvis\" to stop it.");
@@ -408,7 +419,7 @@ static cJSON *tool_handler(const char *name, const cJSON *args)
         return r;
     }
     if (strcmp(name, "end_conversation") == 0) {
-        post(EV_END_REQUESTED);              // after the goodbye has played
+        s_end_after_turn = true;              // after Gemini's spoken goodbye has completed
         cJSON *r = cJSON_CreateObject();
         cJSON_AddBoolToObject(r, "ok", true);
         return r;
@@ -690,6 +701,7 @@ static esp_err_t start_session(bool google_search, bool proactive, bool retry)
         .tool_handler = tool_handler,
         .on_state = on_gemini_state,
         .on_transcript = on_transcript,
+        .on_turn_complete = on_gemini_turn_complete,
         .idle_timeout_s = CONFIG_VA_IDLE_TIMEOUT_S,
         .barge_in = settings_get_barge_in() && !s_echo_this_boot,
         .proactive_audio = proactive,
