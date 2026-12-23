@@ -197,7 +197,14 @@ static bool play_once(bool *played_something)
                     mono[i] = (int16_t)(sum / channels);
                 }
                 size_t m = dsp_any_to_16k(&rs, mono, k, s16);
-                if (m) audio_play_16k(s16, m);                // blocks while the speaker catches up
+                if (m) {
+                    esp_err_t play_err = audio_play_16k(s16, m); // blocks while the speaker catches up
+                    if (play_err != ESP_OK) {
+                        ESP_LOGW(TAG, "media audio queue stalled: %s", esp_err_to_name(play_err));
+                        set_status("audio playback stalled for %s", s_name);
+                        goto done;
+                    }
+                }
                 *played_something = true;
             }
         }
