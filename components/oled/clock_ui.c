@@ -13,10 +13,12 @@
 #define OLED_WIDTH 128
 #define OLED_HEIGHT 64
 #define OLED_PAGES (OLED_HEIGHT / 8)
-#define OLED_TIMEOUT_MS 1000
+#define OLED_TIMEOUT_MS 2000
 
 static const char *TAG = "clock";
 static i2c_master_dev_handle_t s_oled;
+static i2c_master_bus_handle_t s_bus;
+static uint8_t s_address;
 static uint8_t s_framebuffer[OLED_WIDTH * OLED_PAGES];
 
 // 5-column, 7-row bitmap font. Characters not listed are rendered as spaces.
@@ -122,10 +124,39 @@ static esp_err_t flush_display(void)
             (uint8_t)(0xB0 | page), 0x00, 0x10
         };
         esp_err_t err = send_commands(address, sizeof(address));
-        if (err != ESP_OK) return err;
+        if (err != ESP_OK) {
+            ESP_LOGW(TAG, "page %d address command failed: %s", page, esp_err_to_name(err));
+            return err;
+        }
         memcpy(packet + 1, &s_framebuffer[page * OLED_WIDTH], OLED_WIDTH);
         err = i2c_master_transmit(s_oled, packet, sizeof(packet), OLED_TIMEOUT_MS);
-        if (err != ESP_OK) return err;
+        if (err != ESP_OK) {
+            ESP_LOGW(TAG, "page %d data transfer failed: %s", page, esp_err_to_name(err));
+            return err;
+        }
+    }
+    return ESP_OK;
+}
+
+static esp_err_t recover_display_bus(void)
+{
+    ESP_LOGW(TAG, "recovering I2C bus after OLED transfer failure");
+    esp_err_t err = i2c_master_bus_reset(s_bus);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "I2C bus reset failed: %s", esp_err_to_name(err));
+        return err;
+    }
+    vTaskDelay(pdMS_TO_TICKS(20));
+
+    const uint8_t init_sequence[] = {
+        0xAE, 0xD5, 0x80, 0xA8, 0x3F, 0xD3, 0x00, 0x40,
+        0x8D, 0x14, 0x20, 0x02, 0xA1, 0xC8, 0xDA, 0x12,
+        0x81, 0x7F, 0xD9, 0xF1, 0xDB, 0x40, 0xA4, 0xA6, 0xAF
+    };
+    err = send_commands(init_sequence, sizeof(init_sequence));
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "SSD1306 reinitialization failed: %s", esp_err_to_name(err));
+        return err;
     }
     return ESP_OK;
 }
@@ -138,7 +169,11 @@ static void render_clock(void)
     struct tm local = {0};
     if (now <= 1600000000 || localtime_r(&now, &local) == NULL) {
         draw_centered(28, "WAITING FOR TIME", 1);
-        (void)flush_display();
+        esp_err_t err = flush_display();
+        if (err != ESP_OK && recover_display_bus() == ESP_OK) {
+            err = flush_display();
+        }
+        if (err != ESP_OK) ESP_LOGW(TAG, "waiting-screen refresh failed: %s", esp_err_to_name(err));
         return;
     }
 
@@ -174,7 +209,14 @@ static void render_clock(void)
     draw_centered(51, date_text, 1);
 
     esp_err_t err = flush_display();
-    if (err != ESP_OK) ESP_LOGW(TAG, "OLED refresh failed: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "OLED refresh failed: %s", esp_err_to_name(err));
+        if (recover_display_bus() == ESP_OK) {
+            err = flush_display();
+            if (err == ESP_OK) ESP_LOGI(TAG, "OLED display recovered");
+            else ESP_LOGW(TAG, "OLED retry failed: %s", esp_err_to_name(err));
+        }
+    }
 }
 
 static void clock_task(void *arg)
@@ -188,10 +230,12 @@ static void clock_task(void *arg)
 
 esp_err_t clock_ui_init(i2c_master_bus_handle_t bus, uint8_t address)
 {
+    s_bus = bus;
+    s_address = address;
     const i2c_device_config_t device_cfg = {
         .dev_addr_length = I2C_ADDR_BIT_LEN_7,
         .device_address = address,
-        .scl_speed_hz = 100000,
+        .scl_speed_hz = 50000,
     };
     esp_err_t err = i2c_master_bus_add_device(bus, &device_cfg, &s_oled);
     if (err != ESP_OK) return err;
@@ -222,7 +266,7 @@ esp_err_t clock_ui_init(i2c_master_bus_handle_t bus, uint8_t address)
     err = flush_display();
     if (err != ESP_OK) return err;
 
-    if (xTaskCreate(clock_task, "oled_clock", 3072, NULL, 3, NULL) != pdPASS)
+    if (xTaskCreate(clock_task, "oled_clock", 4096, NULL, 2, NULL) != pdPASS)
         return ESP_ERR_NO_MEM;
     ESP_LOGI(TAG, "Own SSD1306 clock renderer running (128x64, 1 Hz)");
     return ESP_OK;
