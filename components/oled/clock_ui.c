@@ -137,28 +137,8 @@ static esp_err_t flush_display(void)
     return ESP_OK;
 }
 
-static esp_err_t recover_display_bus(void)
-{
-    ESP_LOGW(TAG, "recovering I2C bus after OLED transfer failure");
-    esp_err_t err = i2c_master_bus_reset(s_bus);
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "I2C bus reset failed: %s", esp_err_to_name(err));
-        return err;
-    }
-    vTaskDelay(pdMS_TO_TICKS(20));
-
-    const uint8_t init_sequence[] = {
-        0xAE, 0xD5, 0x80, 0xA8, 0x3F, 0xD3, 0x00, 0x40,
-        0x8D, 0x14, 0x20, 0x02, 0xA1, 0xC8, 0xDA, 0x12,
-        0x81, 0x7F, 0xD9, 0xF1, 0xDB, 0x40, 0xA4, 0xA6, 0xAF
-    };
-    err = send_commands(init_sequence, sizeof(init_sequence));
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "SSD1306 reinitialization failed: %s", esp_err_to_name(err));
-        return err;
-    }
-    return ESP_OK;
-}
+// Do not reset the shared I2C bus from the clock task: audio and any
+// future peripherals may be using it. Log the failure and retry next second.
 
 static void render_clock(void)
 {
@@ -169,9 +149,6 @@ static void render_clock(void)
     if (now <= 1600000000 || localtime_r(&now, &local) == NULL) {
         draw_centered(28, "WAITING FOR TIME", 1);
         esp_err_t err = flush_display();
-        if (err != ESP_OK && recover_display_bus() == ESP_OK) {
-            err = flush_display();
-        }
         if (err != ESP_OK) ESP_LOGW(TAG, "waiting-screen refresh failed: %s", esp_err_to_name(err));
         return;
     }
@@ -209,12 +186,7 @@ static void render_clock(void)
 
     esp_err_t err = flush_display();
     if (err != ESP_OK) {
-        ESP_LOGW(TAG, "OLED refresh failed: %s", esp_err_to_name(err));
-        if (recover_display_bus() == ESP_OK) {
-            err = flush_display();
-            if (err == ESP_OK) ESP_LOGI(TAG, "OLED display recovered");
-            else ESP_LOGW(TAG, "OLED retry failed: %s", esp_err_to_name(err));
-        }
+        ESP_LOGW(TAG, "OLED refresh failed: %s; will retry next second", esp_err_to_name(err));
     }
 }
 
