@@ -131,10 +131,31 @@ esp_err_t oled_init(void)
     i2c_master_bus_handle_t bus = audio_i2c_bus();
     if (!bus) return ESP_ERR_INVALID_STATE;
 
-    // Common 0.96-inch SSD1306 modules use either 0x3C or 0x3D.
-    // Probe at 100 kHz first: this is more tolerant of jumper wires and
-    // inexpensive breakout boards than the previous 400 kHz setting.
+    // Scan the complete standard 7-bit I2C address range first. This is
+    // controller-agnostic: it tells us whether *any* device acknowledges,
+    // rather than assuming the module is an SSD1306 at 0x3C/0x3D.
+    bool found_any = false;
+    bool found_oled_address = false;
     static const uint8_t addresses[] = { 0x3C, 0x3D };
+    for (uint8_t address = 0x08; address <= 0x77; ++address) {
+        esp_err_t probe = i2c_master_probe(bus, address, 100);
+        if (probe == ESP_OK) {
+            ESP_LOGI(TAG, "I2C device ACK at 0x%02X", address);
+            found_any = true;
+            if (address == 0x3C || address == 0x3D) found_oled_address = true;
+        }
+    }
+    if (!found_any) {
+        ESP_LOGE(TAG, "I2C scan found no responding devices (SDA=GPIO11, SCL=GPIO10); check power and wiring");
+        return ESP_ERR_NOT_FOUND;
+    }
+    if (!found_oled_address) {
+        ESP_LOGE(TAG, "I2C devices responded, but none at OLED addresses 0x3C/0x3D; display controller/address may differ");
+        return ESP_ERR_NOT_FOUND;
+    }
+
+    // Common SSD1306 modules use 0x3C or 0x3D. Only those addresses are
+    // passed to this SSD1306-compatible driver after the generic scan.
     esp_err_t last_err = ESP_ERR_NOT_FOUND;
     const uint8_t init[] = {
         0x00, 0xAE, 0xD5, 0x80, 0xA8, 0x3F, 0xD3, 0x00,
