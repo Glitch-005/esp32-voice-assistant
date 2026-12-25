@@ -14,6 +14,7 @@ static char s_tz[SETTINGS_TZ_MAX];
 static char s_name[SETTINGS_NAME_MAX];
 static char s_key[SETTINGS_API_KEY_MAX];
 static bool s_spoken = true;
+static bool s_24_hour_clock = true;
 static char s_model[SETTINGS_MODEL_MAX];
 static char s_voice[SETTINGS_VOICE_MAX];
 static char s_location[SETTINGS_LOCATION_MAX];
@@ -90,6 +91,9 @@ esp_err_t settings_init(void)
     uint8_t spoken = 1;
     nvs_get_u8(h, "spoken", &spoken);
     s_spoken = spoken != 0;
+    uint8_t clock_24h = 1;
+    nvs_get_u8(h, "clock_24h", &clock_24h);
+    s_24_hour_clock = clock_24h != 0;
     nvs_close(h);
     ESP_LOGI(TAG, "tz=%s name=%s api_key=%s", s_tz, s_name, s_key[0] ? "set" : "missing");
     return ESP_OK;
@@ -117,6 +121,13 @@ static esp_err_t save(const char *key, const char *value, char *cache, size_t le
 }
 
 const char *settings_get_tz(void)   { return s_tz; }
+bool settings_get_24_hour_clock(void) { return s_24_hour_clock; }
+esp_err_t settings_set_24_hour_clock(bool use_24_hour)
+{
+    esp_err_t err = save_u8("clock_24h", use_24_hour ? 1 : 0);
+    if (err == ESP_OK) s_24_hour_clock = use_24_hour;
+    return err;
+}
 const char *settings_get_name(void) { return s_name; }
 bool settings_has_api_key(void)     { return s_key[0] != 0; }
 
