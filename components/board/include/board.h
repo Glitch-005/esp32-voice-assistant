@@ -3,11 +3,6 @@
 // Audio capture and playback use separate I2S peripherals.
 #pragma once
 
-// I2C bus for the OLED and optional peripherals.
-#define BOARD_I2C_PORT          0
-#define BOARD_I2C_SDA           8
-#define BOARD_I2C_SCL           9
-
 // INMP441: I2S0 RX, 32-bit stereo slots; connect L/R to GND for left channel.
 #define BOARD_MIC_I2S_PORT      I2S_NUM_0
 #define BOARD_MIC_BCLK          4
