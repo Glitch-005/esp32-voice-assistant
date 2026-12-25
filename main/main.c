@@ -30,7 +30,6 @@
 #include "battery.h"
 #include "voicepack.h"
 #include "clock.h"
-#include "oled.h"
 #include "ota.h"
 #include "intercom.h"
 #include "media.h"
@@ -752,14 +751,7 @@ void app_main(void)
     leds_on_change(on_light_change);
     setenv("TZ", settings_get_tz(), 1);
     tzset();
-    // Initialize the shared I2C bus and audio peripherals before attaching the
-    // OLED. This prevents display traffic during I2S bring-up and keeps one bus owner.
-    esp_err_t ierr = audio_i2c_init();
-    if (ierr != ESP_OK) {
-        ESP_LOGW(TAG, "Shared I2C bus unavailable (%s)", esp_err_to_name(ierr));
-    }
-
-    // Audio hardware is optional; its failure must not prevent the clock display.
+    // Audio hardware is optional; its failure must not prevent the assistant booting.
     esp_err_t aerr = audio_init();
     if (aerr == ESP_OK) {
         prompts_init();
@@ -767,12 +759,6 @@ void app_main(void)
     } else {
         diag_set_status("speaker", esp_err_to_name(aerr));
     }
-
-    if (ierr == ESP_OK) {
-        esp_err_t oerr = oled_init();
-        if (oerr != ESP_OK) ESP_LOGW(TAG, "OLED unavailable (%s)", esp_err_to_name(oerr));
-    }
-    // TODO: restore time from the PCF85063 RTC
 
     if (battery_init() != ESP_OK) ESP_LOGW(TAG, "battery sensing unavailable");
 
