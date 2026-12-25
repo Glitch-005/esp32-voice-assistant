@@ -6,11 +6,10 @@
 #include "freertos/task.h"
 #include "driver/i2c_master.h"
 #include "esp_log.h"
-#include "board.h"
+#include "audio.h"
 #include "settings.h"
 
 static const char *TAG = "oled";
-static i2c_master_bus_handle_t s_bus;
 static i2c_master_dev_handle_t s_dev;
 static uint8_t s_fb[1024];
 
@@ -127,23 +126,17 @@ static void oled_task(void *arg)
 
 esp_err_t oled_init(void)
 {
-    i2c_master_bus_config_t bus_cfg = {
-        .i2c_port = BOARD_I2C_PORT,
-        .sda_io_num = BOARD_I2C_SDA,
-        .scl_io_num = BOARD_I2C_SCL,
-        .clk_source = I2C_CLK_SRC_DEFAULT,
-        .glitch_ignore_cnt = 7,
-        .flags.enable_internal_pullup = true,
-    };
-    esp_err_t err = i2c_new_master_bus(&bus_cfg, &s_bus);
-    if (err != ESP_OK) return err;
+    // Audio owns I2C bus 0. Reuse its handle so the OLED and audio peripherals
+    // share one ESP-IDF master bus instead of attempting to install it twice.
+    i2c_master_bus_handle_t bus = audio_i2c_bus();
+    if (!bus) return ESP_ERR_INVALID_STATE;
 
     i2c_device_config_t dev_cfg = {
         .dev_addr_length = I2C_ADDR_BIT_LEN_7,
         .device_address = 0x3C,
         .scl_speed_hz = 400000,
     };
-    err = i2c_master_bus_add_device(s_bus, &dev_cfg, &s_dev);
+    esp_err_t err = i2c_master_bus_add_device(bus, &dev_cfg, &s_dev);
     if (err != ESP_OK) return err;
 
     const uint8_t init[] = {
@@ -157,7 +150,6 @@ esp_err_t oled_init(void)
 
     if (xTaskCreate(oled_task, "oled_clock", 3072, NULL, 3, NULL) != pdPASS)
         return ESP_ERR_NO_MEM;
-    ESP_LOGI(TAG, "SSD1306 clock started on I2C address 0x3C (SDA=%d SCL=%d)",
-             BOARD_I2C_SDA, BOARD_I2C_SCL);
+    ESP_LOGI(TAG, "SSD1306 clock started on I2C address 0x3C");
     return ESP_OK;
 }
