@@ -175,18 +175,6 @@ cJSON *tools_declarations(void)
     param(props, "id", "STRING", "The station's id from the search.");
     param(props, "name", "STRING", "The station's name, as you'd say it.");
 
-    static const char *const track_q_req[] = { "query" };
-    function(decls, "find_music_tracks",
-             "Search for individual songs in the free public-domain / CC0 audio catalogue. Returns track ids, titles and artists.",
-             &props, track_q_req, 1);
-    param(props, "query", "STRING", "Song title or artist name; use a short search phrase.");
-    static const char *const track_play_req[] = { "id", "title" };
-    function(decls, "play_music_track",
-             "Play a selected individual song returned by find_music_tracks. The song plays once and then stops.",
-             &props, track_play_req, 2);
-    param(props, "id", "STRING", "The exact item identifier returned by find_music_tracks.");
-    param(props, "title", "STRING", "The selected song title, for the playback status.");
-
     function(decls, "stop_media_playback",
              "Immediately stop any currently playing internet radio or music stream on the speaker. "
              "Call whenever the user asks to stop or turn off the radio or music.",
@@ -252,11 +240,7 @@ const char *tools_system_instruction(void)
         "play-by-play: never podcasts, highlights or recaps. If the game isn't on now, say when it is. If no "
         "station streams it for free (many leagues only allow their paid apps), say so honestly and name the "
         "official option; never suggest ways around a paid service.\n"
-        "Music: if the user asks for a named song or artist, use find_music_tracks. Offer a few matching "
-        "results and ask which one if there is more than one; never invent a result. Play the selected item "
-        "with play_music_track and say briefly that the song is starting. The catalogue is limited to items "
-        "marked public-domain or CC0, so if nothing matches, say so honestly. For a genre, mood or style, "
-        "continue using find_music_station and play_radio_station as before.\n"
+        "Music: for a genre, mood or style, use find_music_station and play_radio_station as before.\n"
         "Stopping media: if the user says stop, turn off or end the radio or music, immediately call "
         "stop_media_playback. Confirm briefly that playback has stopped. Do not end the conversation unless asked.\n"
         "Study mode: when the user says \"study mode\" or asks for help studying, ask the topic (and level or "
