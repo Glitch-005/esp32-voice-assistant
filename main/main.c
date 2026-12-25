@@ -30,6 +30,7 @@
 #include "battery.h"
 #include "voicepack.h"
 #include "clock.h"
+#include "oled.h"
 #include "ota.h"
 #include "intercom.h"
 #include "media.h"
@@ -751,6 +752,9 @@ void app_main(void)
     leds_on_change(on_light_change);
     setenv("TZ", settings_get_tz(), 1);
     tzset();
+    // The OLED clock runs in its own lightweight task and never blocks audio.
+    esp_err_t oerr = oled_init();
+    if (oerr != ESP_OK) ESP_LOGW(TAG, "OLED unavailable (%s)", esp_err_to_name(oerr));
     // TODO: restore time from the PCF85063 RTC
 
     // Speaker early, so status messages work during setup. Audio failures are
