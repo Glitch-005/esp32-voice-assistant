@@ -752,20 +752,21 @@ void app_main(void)
     leds_on_change(on_light_change);
     setenv("TZ", settings_get_tz(), 1);
     tzset();
-    // The OLED clock runs in its own lightweight task and never blocks audio.
-    esp_err_t oerr = oled_init();
-    if (oerr != ESP_OK) ESP_LOGW(TAG, "OLED unavailable (%s)", esp_err_to_name(oerr));
-    // TODO: restore time from the PCF85063 RTC
-
-    // Speaker early, so status messages work during setup. Audio failures are
-    // logged, not fatal: a reboot loop would hide the setup page.
+    // Speaker initializes and owns the shared I2C bus used by optional peripherals.
+    // Audio failures are logged, not fatal: a reboot loop would hide the setup page.
     esp_err_t aerr = audio_init();
     if (aerr == ESP_OK) {
         prompts_init();
         diag_set_status("speaker", "ok");
+
+        // OLED joins the already-created I2C bus; it must not install bus 0 again.
+        esp_err_t oerr = oled_init();
+        if (oerr != ESP_OK) ESP_LOGW(TAG, "OLED unavailable (%s)", esp_err_to_name(oerr));
     } else {
         diag_set_status("speaker", esp_err_to_name(aerr));
+        ESP_LOGW(TAG, "OLED skipped because shared I2C bus is unavailable");
     }
+    // TODO: restore time from the PCF85063 RTC
 
     if (battery_init() != ESP_OK) ESP_LOGW(TAG, "battery sensing unavailable");
 
