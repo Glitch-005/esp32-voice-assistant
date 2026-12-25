@@ -15,6 +15,9 @@
 esp_err_t settings_init(void);
 
 const char *settings_get_tz(void);         // POSIX TZ string
+/** OLED clock format preference. True = 24-hour, false = 12-hour. Default: 24-hour. */
+bool settings_get_24_hour_clock(void);
+esp_err_t settings_set_24_hour_clock(bool use_24_hour);
 const char *settings_get_name(void);       // assistant's name
 bool settings_has_api_key(void);
 /** Copies the API key into buf. Never expose it over the network. */
