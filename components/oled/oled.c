@@ -74,22 +74,26 @@ static esp_err_t command(uint8_t cmd)
 
 static esp_err_t flush(void)
 {
-    // The controller is initialized in horizontal addressing mode (0x20, 0x00).
-    // Set the complete 128x64 window, then send all eight pages in one data
-    // transaction. Mixing page-address commands with horizontal mode caused
-    // scrambled output and generated dozens of small I2C transactions per frame.
+    // Keep the SSD1306 in horizontal addressing mode and send one page per
+    // I2C transaction. A single 1025-byte transaction can exceed practical
+    // controller/driver limits on some modules and was followed by I2C timeout
+    // and a FreeRTOS queue assertion on this board.
     const uint8_t window[] = {
-        0x00,       // command stream
-        0x21, 0x00, 0x7F, // columns 0..127
-        0x22, 0x00, 0x07  // pages 0..7
+        0x00,              // command stream
+        0x21, 0x00, 0x7F,  // columns 0..127
+        0x22, 0x00, 0x07   // pages 0..7
     };
     esp_err_t err = i2c_master_transmit(s_dev, window, sizeof(window), 250);
     if (err != ESP_OK) return err;
 
-    uint8_t packet[1 + sizeof(s_fb)];
+    uint8_t packet[1 + 128];
     packet[0] = 0x40; // display data
-    memcpy(packet + 1, s_fb, sizeof(s_fb));
-    return i2c_master_transmit(s_dev, packet, sizeof(packet), 500);
+    for (size_t page = 0; page < 8; ++page) {
+        memcpy(packet + 1, s_fb + page * 128, 128);
+        err = i2c_master_transmit(s_dev, packet, sizeof(packet), 250);
+        if (err != ESP_OK) return err;
+    }
+    return ESP_OK;
 }
 
 static void render_clock(void)
