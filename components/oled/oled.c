@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: MIT
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "driver/i2c_master.h"
+#include "esp_log.h"
+#include "board.h"
+#include "settings.h"
+
+static const char *TAG = "oled";
+static i2c_master_bus_handle_t s_bus;
+static i2c_master_dev_handle_t s_dev;
+static uint8_t s_fb[1024];
+
+static const uint8_t font[13][5] = {
+    {0x3e,0x51,0x49,0x45,0x3e}, {0x00,0x42,0x7f,0x40,0x00},
+    {0x42,0x61,0x51,0x49,0x46}, {0x21,0x41,0x45,0x4b,0x31},
+    {0x18,0x14,0x12,0x7f,0x10}, {0x27,0x45,0x45,0x45,0x39},
+    {0x3c,0x4a,0x49,0x49,0x30}, {0x01,0x71,0x09,0x05,0x03},
+    {0x36,0x49,0x49,0x49,0x36}, {0x06,0x49,0x49,0x29,0x1e},
+    {0x00,0x36,0x36,0x00,0x00}, {0x08,0x14,0x22,0x41,0x00},
+    {0x7e,0x11,0x11,0x11,0x7e}
+};
+
+static int glyph_index(char c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c == ':') return 10;
+    if (c == '/') return 11;
+    if (c == 'A') return 12;
+    return -1;
+}
+
+static void pixel(int x, int y, bool on)
+{
+    if (x < 0 || x >= 128 || y < 0 || y >= 64) return;
+    uint8_t mask = (uint8_t)(1u << (y & 7));
+    if (on) s_fb[(y / 8) * 128 + x] |= mask;
+    else s_fb[(y / 8) * 128 + x] &= (uint8_t)~mask;
+}
+
+static int draw_char(char c, int x, int y, int scale)
+{
+    int gi = glyph_index(c);
+    if (gi < 0) return 4 * scale;
+    for (int col = 0; col < 5; col++) {
+        for (int row = 0; row < 7; row++) {
+            bool on = (font[gi][col] & (1u << row)) != 0;
+            if (!on) continue;
+            for (int dx = 0; dx < scale; dx++)
+                for (int dy = 0; dy < scale; dy++)
+                    pixel(x + col * scale + dx, y + row * scale + dy, true);
+        }
+    }
+    return 6 * scale;
+}
+
+static void draw_text(const char *s, int x, int y, int scale)
+{
+    while (*s) x += draw_char(*s++, x, y, scale);
+}
+
+static esp_err_t command(uint8_t cmd)
+{
+    uint8_t data[2] = {0x00, cmd};
+    return i2c_master_transmit(s_dev, data, sizeof(data), 100);
+}
+
+static esp_err_t flush(void)
+{
+    uint8_t packet[129];
+    packet[0] = 0x40;
+    for (int page = 0; page < 8; page++) {
+        if (command((uint8_t)(0xB0 | page)) != ESP_OK ||
+            command(0x00) != ESP_OK || command(0x10) != ESP_OK) return ESP_FAIL;
+        memcpy(packet + 1, s_fb + page * 128, 128);
+        esp_err_t err = i2c_master_transmit(s_dev, packet, sizeof(packet), 100);
+        if (err != ESP_OK) return err;
+    }
+    return ESP_OK;
+}
+
+static void render_clock(void)
+{
+    memset(s_fb, 0, sizeof(s_fb));
+    time_t now = time(NULL);
+    struct tm tm_now = {0};
+    char time_text[8] = "--:--";
+    char date_text[12] = "--/--/--";
+    char ampm[3] = "";
+    if (now > 1600000000 && localtime_r(&now, &tm_now)) {
+        if (settings_get_24_hour_clock()) {
+            snprintf(time_text, sizeof(time_text), "%02d:%02d", tm_now.tm_hour, tm_now.tm_min);
+        } else {
+            int hour = tm_now.tm_hour % 12;
+            if (hour == 0) hour = 12;
+            snprintf(time_text, sizeof(time_text), "%d:%02d", hour, tm_now.tm_min);
+            ampm[0] = tm_now.tm_hour < 12 ? 'A' : 'P';
+            ampm[1] = 0;
+        }
+        snprintf(date_text, sizeof(date_text), "%02d/%02d/%02d",
+                 tm_now.tm_mday, tm_now.tm_mon + 1, (tm_now.tm_year + 1900) % 100);
+    }
+    int width = (int)strlen(time_text) * 18 - 3;
+    int x = (128 - width) / 2;
+    draw_text(time_text, x, 16, 3);
+    if (ampm[0]) draw_text(ampm, 105, 13, 1);
+    int date_width = (int)strlen(date_text) * 6;
+    draw_text(date_text, (128 - date_width) / 2, 48, 1);
+}
+
+static void oled_task(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        render_clock();
+        esp_err_t err = flush();
+        if (err != ESP_OK) ESP_LOGW(TAG, "display update failed: %s", esp_err_to_name(err));
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+}
+
+esp_err_t oled_init(void)
+{
+    i2c_master_bus_config_t bus_cfg = {
+        .i2c_port = BOARD_I2C_PORT,
+        .sda_io_num = BOARD_I2C_SDA,
+        .scl_io_num = BOARD_I2C_SCL,
+        .clk_source = I2C_CLK_SRC_DEFAULT,
+        .glitch_ignore_cnt = 7,
+        .flags.enable_internal_pullup = true,
+    };
+    esp_err_t err = i2c_new_master_bus(&bus_cfg, &s_bus);
+    if (err != ESP_OK) return err;
+
+    i2c_device_config_t dev_cfg = {
+        .dev_addr_length = I2C_ADDR_BIT_LEN_7,
+        .device_address = 0x3C,
+        .scl_speed_hz = 400000,
+    };
+    err = i2c_master_bus_add_device(s_bus, &dev_cfg, &s_dev);
+    if (err != ESP_OK) return err;
+
+    const uint8_t init[] = {
+        0x00, 0xAE, 0xD5, 0x80, 0xA8, 0x3F, 0xD3, 0x00,
+        0x40, 0x8D, 0x14, 0x20, 0x00, 0xA1, 0xC8, 0xDA,
+        0x12, 0x81, 0x7F, 0xD9, 0xF1, 0xDB, 0x40, 0xA4,
+        0xA6, 0xAF
+    };
+    err = i2c_master_transmit(s_dev, init, sizeof(init), 100);
+    if (err != ESP_OK) return err;
+
+    if (xTaskCreate(oled_task, "oled_clock", 3072, NULL, 3, NULL) != pdPASS)
+        return ESP_ERR_NO_MEM;
+    ESP_LOGI(TAG, "SSD1306 clock started on I2C address 0x3C (SDA=%d SCL=%d)",
+             BOARD_I2C_SDA, BOARD_I2C_SCL);
+    return ESP_OK;
+}
