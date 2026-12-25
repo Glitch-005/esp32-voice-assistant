@@ -104,12 +104,6 @@ static void draw_centered(int y, const char *text, int scale)
     draw_text((OLED_WIDTH - width) / 2, y, text, scale);
 }
 
-static esp_err_t send_command(uint8_t command)
-{
-    uint8_t packet[2] = {0x00, command};
-    return i2c_master_transmit(s_oled, packet, sizeof(packet), OLED_TIMEOUT_MS);
-}
-
 static esp_err_t send_commands(const uint8_t *commands, size_t length)
 {
     uint8_t packet[32];
@@ -165,9 +159,15 @@ static void render_clock(void)
         "JUL","AUG","SEP","OCT","NOV","DEC"
     };
     char date_text[24];
-    snprintf(date_text, sizeof(date_text), "%s %02d %s %04d",
-             days[local.tm_wday], local.tm_mday, months[local.tm_mon],
-             local.tm_year + 1900);
+    if (!settings_get_24_hour_clock()) {
+        snprintf(date_text, sizeof(date_text), "%s %02d %s %04d %s",
+                 days[local.tm_wday], local.tm_mday, months[local.tm_mon],
+                 local.tm_year + 1900, local.tm_hour < 12 ? "AM" : "PM");
+    } else {
+        snprintf(date_text, sizeof(date_text), "%s %02d %s %04d",
+                 days[local.tm_wday], local.tm_mday, months[local.tm_mon],
+                 local.tm_year + 1900);
+    }
 
     // Thin divider and a centered date line under the large digital time.
     for (int x = 12; x < 116; ++x) pixel(x, 43);
