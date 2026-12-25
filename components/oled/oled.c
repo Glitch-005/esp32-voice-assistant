@@ -74,22 +74,21 @@ static esp_err_t command(uint8_t cmd)
 
 static esp_err_t flush(void)
 {
-    // Keep the SSD1306 in horizontal addressing mode and send one page per
-    // I2C transaction. A single 1025-byte transaction can exceed practical
-    // controller/driver limits on some modules and was followed by I2C timeout
-    // and a FreeRTOS queue assertion on this board.
-    const uint8_t window[] = {
-        0x00,              // command stream
-        0x21, 0x00, 0x7F,  // columns 0..127
-        0x22, 0x00, 0x07   // pages 0..7
-    };
-    esp_err_t err = i2c_master_transmit(s_dev, window, sizeof(window), 250);
-    if (err != ESP_OK) return err;
-
+    // SSD1306 page addressing: explicitly select each page and column range.
+    // This matches the addressing mode configured during initialization and
+    // avoids relying on the controller's horizontal pointer across I2C stops.
     uint8_t packet[1 + 128];
     packet[0] = 0x40; // display data
-    for (size_t page = 0; page < 8; ++page) {
-        memcpy(packet + 1, s_fb + page * 128, 128);
+
+    for (uint8_t page = 0; page < 8; ++page) {
+        const uint8_t page_cmd[] = {
+            0x00, (uint8_t)(0xB0 | page), 0x00, 0x10
+        };
+        esp_err_t err = i2c_master_transmit(s_dev, page_cmd,
+                                            sizeof(page_cmd), 250);
+        if (err != ESP_OK) return err;
+
+        memcpy(packet + 1, s_fb + ((size_t)page * 128), 128);
         err = i2c_master_transmit(s_dev, packet, sizeof(packet), 250);
         if (err != ESP_OK) return err;
     }
@@ -169,7 +168,7 @@ esp_err_t oled_init(void)
     esp_err_t last_err = ESP_ERR_NOT_FOUND;
     const uint8_t init[] = {
         0x00, 0xAE, 0xD5, 0x80, 0xA8, 0x3F, 0xD3, 0x00,
-        0x40, 0x8D, 0x14, 0x20, 0x00, 0xA1, 0xC8, 0xDA,
+        0x40, 0x8D, 0x14, 0x20, 0x02, 0xA1, 0xC8, 0xDA,
         0x12, 0x81, 0x7F, 0xD9, 0xF1, 0xDB, 0x40, 0xA4,
         0xA6, 0xAF
     };
