@@ -6,6 +6,7 @@
 #include "freertos/task.h"
 #include "driver/i2c_master.h"
 #include "esp_log.h"
+#include "esp_heap_caps.h"
 #include "audio.h"
 #include "settings.h"
 
@@ -148,7 +149,8 @@ esp_err_t oled_init(void)
     err = i2c_master_transmit(s_dev, init, sizeof(init), 100);
     if (err != ESP_OK) return err;
 
-    if (xTaskCreate(oled_task, "oled_clock", 3072, NULL, 3, NULL) != pdPASS)
+    if (xTaskCreatePinnedToCoreWithCaps(oled_task, "oled_clock", 3072, NULL, 3, NULL, 0,
+                                        MALLOC_CAP_SPIRAM) != pdPASS)
         return ESP_ERR_NO_MEM;
     ESP_LOGI(TAG, "SSD1306 clock started on I2C address 0x3C");
     return ESP_OK;
