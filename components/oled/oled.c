@@ -127,31 +127,60 @@ static void oled_task(void *arg)
 
 esp_err_t oled_init(void)
 {
-    // Audio owns I2C bus 0. Reuse its handle so the OLED and audio peripherals
-    // share one ESP-IDF master bus instead of attempting to install it twice.
+    // Reuse the one shared I2C master bus; never install bus 0 twice.
     i2c_master_bus_handle_t bus = audio_i2c_bus();
     if (!bus) return ESP_ERR_INVALID_STATE;
 
-    i2c_device_config_t dev_cfg = {
-        .dev_addr_length = I2C_ADDR_BIT_LEN_7,
-        .device_address = 0x3C,
-        .scl_speed_hz = 400000,
-    };
-    esp_err_t err = i2c_master_bus_add_device(bus, &dev_cfg, &s_dev);
-    if (err != ESP_OK) return err;
-
+    // Common 0.96-inch SSD1306 modules use either 0x3C or 0x3D.
+    // Probe at 100 kHz first: this is more tolerant of jumper wires and
+    // inexpensive breakout boards than the previous 400 kHz setting.
+    static const uint8_t addresses[] = { 0x3C, 0x3D };
+    esp_err_t last_err = ESP_ERR_NOT_FOUND;
     const uint8_t init[] = {
         0x00, 0xAE, 0xD5, 0x80, 0xA8, 0x3F, 0xD3, 0x00,
         0x40, 0x8D, 0x14, 0x20, 0x00, 0xA1, 0xC8, 0xDA,
         0x12, 0x81, 0x7F, 0xD9, 0xF1, 0xDB, 0x40, 0xA4,
         0xA6, 0xAF
     };
-    err = i2c_master_transmit(s_dev, init, sizeof(init), 100);
-    if (err != ESP_OK) return err;
 
-    if (xTaskCreatePinnedToCoreWithCaps(oled_task, "oled_clock", 3072, NULL, 3, NULL, 0,
-                                        MALLOC_CAP_SPIRAM) != pdPASS)
-        return ESP_ERR_NO_MEM;
-    ESP_LOGI(TAG, "SSD1306 clock started on I2C address 0x3C");
-    return ESP_OK;
+    for (size_t i = 0; i < sizeof(addresses); ++i) {
+        uint8_t address = addresses[i];
+        esp_err_t probe = i2c_master_probe(bus, address, 100);
+        if (probe != ESP_OK) {
+            ESP_LOGW(TAG, "no I2C device at 0x%02X (%s)",
+                     address, esp_err_to_name(probe));
+            last_err = probe;
+            continue;
+        }
+
+        i2c_device_config_t dev_cfg = {
+            .dev_addr_length = I2C_ADDR_BIT_LEN_7,
+            .device_address = address,
+            .scl_speed_hz = 100000,
+        };
+        esp_err_t err = i2c_master_bus_add_device(bus, &dev_cfg, &s_dev);
+        if (err != ESP_OK) return err;
+
+        err = i2c_master_transmit(s_dev, init, sizeof(init), 250);
+        if (err == ESP_OK) {
+            ESP_LOGI(TAG, "SSD1306 clock started on I2C address 0x%02X", address);
+            if (xTaskCreatePinnedToCoreWithCaps(oled_task, "oled_clock", 3072, NULL, 3, NULL, 0,
+                                                MALLOC_CAP_SPIRAM) != pdPASS) {
+                i2c_master_bus_rm_device(s_dev);
+                s_dev = NULL;
+                return ESP_ERR_NO_MEM;
+            }
+            return ESP_OK;
+        }
+
+        ESP_LOGW(TAG, "OLED at 0x%02X acknowledged but initialization failed: %s",
+                 address, esp_err_to_name(err));
+        i2c_master_bus_rm_device(s_dev);
+        s_dev = NULL;
+        last_err = err;
+    }
+
+    ESP_LOGE(TAG, "no working SSD1306 display found at 0x3C or 0x3D; check power, GND, SDA=GPIO%d, SCL=GPIO%d",
+             11, 10);
+    return last_err;
 }
