@@ -18,7 +18,6 @@
 static const char *TAG = "clock";
 static i2c_master_dev_handle_t s_oled;
 static i2c_master_bus_handle_t s_bus;
-static uint8_t s_address;
 static uint8_t s_framebuffer[OLED_WIDTH * OLED_PAGES];
 
 // 5-column, 7-row bitmap font. Characters not listed are rendered as spaces.
@@ -231,7 +230,6 @@ static void clock_task(void *arg)
 esp_err_t clock_ui_init(i2c_master_bus_handle_t bus, uint8_t address)
 {
     s_bus = bus;
-    s_address = address;
     const i2c_device_config_t device_cfg = {
         .dev_addr_length = I2C_ADDR_BIT_LEN_7,
         .device_address = address,
