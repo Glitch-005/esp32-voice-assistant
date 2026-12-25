@@ -15,6 +15,8 @@ static char s_name[SETTINGS_NAME_MAX];
 static char s_key[SETTINGS_API_KEY_MAX];
 static bool s_spoken = true;
 static bool s_24_hour_clock = true;
+
+static esp_err_t save_u8(const char *key, uint8_t v);
 static char s_model[SETTINGS_MODEL_MAX];
 static char s_voice[SETTINGS_VOICE_MAX];
 static char s_location[SETTINGS_LOCATION_MAX];
