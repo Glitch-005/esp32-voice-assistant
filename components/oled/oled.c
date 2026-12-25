@@ -74,16 +74,22 @@ static esp_err_t command(uint8_t cmd)
 
 static esp_err_t flush(void)
 {
-    uint8_t packet[129];
-    packet[0] = 0x40;
-    for (int page = 0; page < 8; page++) {
-        if (command((uint8_t)(0xB0 | page)) != ESP_OK ||
-            command(0x00) != ESP_OK || command(0x10) != ESP_OK) return ESP_FAIL;
-        memcpy(packet + 1, s_fb + page * 128, 128);
-        esp_err_t err = i2c_master_transmit(s_dev, packet, sizeof(packet), 100);
-        if (err != ESP_OK) return err;
-    }
-    return ESP_OK;
+    // The controller is initialized in horizontal addressing mode (0x20, 0x00).
+    // Set the complete 128x64 window, then send all eight pages in one data
+    // transaction. Mixing page-address commands with horizontal mode caused
+    // scrambled output and generated dozens of small I2C transactions per frame.
+    const uint8_t window[] = {
+        0x00,       // command stream
+        0x21, 0x00, 0x7F, // columns 0..127
+        0x22, 0x00, 0x07  // pages 0..7
+    };
+    esp_err_t err = i2c_master_transmit(s_dev, window, sizeof(window), 250);
+    if (err != ESP_OK) return err;
+
+    uint8_t packet[1 + sizeof(s_fb)];
+    packet[0] = 0x40; // display data
+    memcpy(packet + 1, s_fb, sizeof(s_fb));
+    return i2c_master_transmit(s_dev, packet, sizeof(packet), 500);
 }
 
 static void render_clock(void)
