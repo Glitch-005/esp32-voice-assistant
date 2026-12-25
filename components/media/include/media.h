@@ -8,12 +8,6 @@
 #include "esp_err.h"
 #include "media_logic.h"
 
-typedef struct {
-    char identifier[96];
-    char title[128];
-    char creator[96];
-} media_track_t;
-
 esp_err_t media_init(void);
 /** Look up stations by name or call sign (e.g. "WFAN", "BBC Radio 5 Live"). Blocks (HTTPS). */
 int media_find_stations(const char *query, media_station_t *out, int max);
