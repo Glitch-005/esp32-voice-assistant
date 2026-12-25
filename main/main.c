@@ -752,19 +752,23 @@ void app_main(void)
     leds_on_change(on_light_change);
     setenv("TZ", settings_get_tz(), 1);
     tzset();
-    // Speaker initializes and owns the shared I2C bus used by optional peripherals.
-    // Audio failures are logged, not fatal: a reboot loop would hide the setup page.
+    // Create the shared I2C bus independently: the OLED must work even when
+    // the microphone and speaker are not connected or audio initialization fails.
+    esp_err_t ierr = audio_i2c_init();
+    if (ierr == ESP_OK) {
+        esp_err_t oerr = oled_init();
+        if (oerr != ESP_OK) ESP_LOGW(TAG, "OLED unavailable (%s)", esp_err_to_name(oerr));
+    } else {
+        ESP_LOGW(TAG, "Shared I2C bus unavailable (%s)", esp_err_to_name(ierr));
+    }
+
+    // Audio hardware is optional; its failure must not prevent the clock display.
     esp_err_t aerr = audio_init();
     if (aerr == ESP_OK) {
         prompts_init();
         diag_set_status("speaker", "ok");
-
-        // OLED joins the already-created I2C bus; it must not install bus 0 again.
-        esp_err_t oerr = oled_init();
-        if (oerr != ESP_OK) ESP_LOGW(TAG, "OLED unavailable (%s)", esp_err_to_name(oerr));
     } else {
         diag_set_status("speaker", esp_err_to_name(aerr));
-        ESP_LOGW(TAG, "OLED skipped because shared I2C bus is unavailable");
     }
     // TODO: restore time from the PCF85063 RTC
 
