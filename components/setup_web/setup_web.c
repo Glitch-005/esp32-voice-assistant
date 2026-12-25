@@ -285,6 +285,12 @@ static esp_err_t get_root(httpd_req_t *req)
     }
     SEND(req, "</select>");
 
+    SEND(req, "<label for=clock_format>OLED clock format</label><select id=clock_format name=clock_format>");
+    SEND(req, settings_get_24_hour_clock()
+        ? "<option value=24 selected>24-hour (21:45)</option><option value=12>12-hour (9:45 PM)</option>"
+        : "<option value=24>24-hour (21:45)</option><option value=12 selected>12-hour (9:45 PM)</option>");
+    SEND(req, "</select><p class=note>Choose how the OLED displays the time. This setting is saved on the device.</p>");
+
     SEND(req, "<label for=name>Assistant name</label><input id=name name=name maxlength=31 value=\"");
     send_escaped(req, settings_get_name());
     SEND(req, "\"><p class=note>What the assistant calls itself.</p>");
@@ -686,6 +692,11 @@ static esp_err_t post_save(httpd_req_t *req)
         } else {
             err = ESP_FAIL;
         }
+    }
+    if (form_field(body, "clock_format", val, sizeof(val)) && val[0]) {
+        if (strcmp(val, "12") == 0) err |= settings_set_24_hour_clock(false);
+        else if (strcmp(val, "24") == 0) err |= settings_set_24_hour_clock(true);
+        else err = ESP_FAIL;
     }
     if (form_field(body, "name", val, sizeof(val)) && val[0]) {
         err |= settings_set_name(val);
