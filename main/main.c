@@ -409,43 +409,6 @@ static cJSON *tool_handler(const char *name, const cJSON *args)
         cJSON_AddStringToObject(r, "status", was_playing ? "Playback is stopping." : "No media is currently playing.");
         return r;
     }
-    if (strcmp(name, "find_music_tracks") == 0) {
-        const char *query = cJSON_GetStringValue(cJSON_GetObjectItem(args, "query"));
-        media_track_t tracks[5] = {0};
-        int count = media_find_tracks(query, tracks, 5);
-        cJSON *r = cJSON_CreateObject();
-        if (count <= 0) {
-            cJSON_AddStringToObject(r, "error", count < 0
-                ? "The free music catalogue could not be reached right now."
-                : "No matching public-domain or CC0 tracks were found.");
-            return r;
-        }
-        cJSON *items = cJSON_AddArrayToObject(r, "tracks");
-        for (int i = 0; i < count; i++) {
-            cJSON *item = cJSON_CreateObject();
-            cJSON_AddStringToObject(item, "id", tracks[i].identifier);
-            cJSON_AddStringToObject(item, "title", tracks[i].title);
-            cJSON_AddStringToObject(item, "artist", tracks[i].creator);
-            cJSON_AddItemToArray(items, item);
-        }
-        return r;
-    }
-    if (strcmp(name, "play_music_track") == 0) {
-        leds_set(LEDS_THINKING);
-        cJSON *r = cJSON_CreateObject();
-        const char *id = cJSON_GetStringValue(cJSON_GetObjectItem(args, "id"));
-        const char *title = cJSON_GetStringValue(cJSON_GetObjectItem(args, "title"));
-        if (media_select_track(id, title) != ESP_OK) {
-            cJSON_AddStringToObject(r, "error", "That item is not a supported public-domain or CC0 MP3 track.");
-        } else {
-            s_play_radio = true;               // shared media player; one song, no reconnect loop
-            s_end_after_turn = true;
-            cJSON_AddBoolToObject(r, "ok", true);
-            cJSON_AddStringToObject(r, "instructions", "Say one short sentence that the selected song is starting, then stop.");
-        }
-        leds_set(LEDS_LISTENING);
-        return r;
-    }
     if (strcmp(name, "play_radio_station") == 0) {
         leds_set(LEDS_THINKING);
         cJSON *r = cJSON_CreateObject();
