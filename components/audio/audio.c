@@ -53,8 +53,9 @@ static volatile unsigned s_voice_head;
 
 i2c_master_bus_handle_t audio_i2c_bus(void) { return s_i2c; }
 
-static esp_err_t init_i2c(void)
+esp_err_t audio_i2c_init(void)
 {
+    if (s_i2c) return ESP_OK;
     i2c_master_bus_config_t cfg = {
         .i2c_port = BOARD_I2C_PORT,
         .sda_io_num = BOARD_I2C_SDA,
@@ -258,7 +259,7 @@ static void play_task(void *arg)
 
 esp_err_t audio_init(void)
 {
-    esp_err_t err = init_i2c();
+    esp_err_t err = audio_i2c_init();
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "I2C init failed: %s", esp_err_to_name(err));
         return err;
