@@ -8,14 +8,9 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "esp_err.h"
-#include "driver/i2c_master.h"
 
-/** Initialize the shared I2C bus independently of audio hardware. */
-esp_err_t audio_i2c_init(void);
-/** Initialize I2C, both I2S ports, and playback. */
+/** Initialize both I2S ports and playback. */
 esp_err_t audio_init(void);
-/** Shared I2C bus for optional peripherals. NULL if initialization failed. */
-i2c_master_bus_handle_t audio_i2c_bus(void);
 
 /** Recent microphone level in dBFS. Returns 1 when the mic is ready. */
 int audio_input_levels(float *db, int max);
