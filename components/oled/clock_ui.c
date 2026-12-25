@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Clock layout adapted from the SquareLine Studio SSD1306 clock UI
 // by Avinashee Tech (LVGL 8.3.11 project).
+#include <stdbool.h>
 #include <stdio.h>
 #include <time.h>
 #include "lvgl.h"
