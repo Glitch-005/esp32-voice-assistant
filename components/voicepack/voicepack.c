@@ -41,7 +41,7 @@ static volatile int s_done, s_total;
 static char s_state[320];                 // last outcome (empty while nothing to report)
 static char s_error[128];                 // why the last job stopped, if it failed
 static char s_active[32];                 // voice of the set in use ("" = built-in)
-static char s_job_voice[32];              // voice being recorded
+static char s_job_voice[32];              // selected voice/language pack key
 static SemaphoreHandle_t s_ready_sem, s_turn_sem;
 static int16_t *s_cap;
 static volatile size_t s_cap_len;
@@ -164,16 +164,18 @@ const char *voicepack_active_voice(void)
     return s_active[0] ? s_active : prompts_builtin_voice();
 }
 
-const char *voicepack_conversation_voice(void)
+const char *voicepack_conversation_voice(void) { return settings_get_voice(); }
+
+void voicepack_selected_pack(char *buf, size_t len)
 {
-    // The built-in clips aren't a Gemini voice (they're made with an offline TTS
-    // engine). Until a set is recorded, conversations use the selected voice.
-    return s_active[0] ? s_active : settings_get_voice();
+    snprintf(buf, len, "%.18s-%s", settings_get_voice(), settings_get_conversation_language());
 }
 
 bool voicepack_matches_selected(void)
 {
-    return s_active[0] && strcmp(s_active, settings_get_voice()) == 0;
+    char selected[32];
+    voicepack_selected_pack(selected, sizeof(selected));
+    return s_active[0] && strcmp(s_active, selected) == 0;
 }
 
 bool voicepack_pending(void) { return exists(JOB_PATH); }
@@ -266,7 +268,7 @@ static void on_turn_complete(void *ctx) { xSemaphoreGive(s_turn_sem); }
 
 static bool record_line(const char *dir, prompt_t p, int16_t *out16)
 {
-    const char *text = prompts_text(p);
+    const char *text = prompts_text_for_language(p, settings_get_conversation_language());
     for (int attempt = 0; attempt < ATTEMPTS && !s_abort && !s_failed; attempt++) {
         s_cap_len = 0;
         xSemaphoreTake(s_turn_sem, 0);
@@ -356,20 +358,27 @@ static void record_task(void *arg)
         }
         char instruction[600], style[SETTINGS_STYLE_MAX + 80];
         settings_style_instruction(style, sizeof(style));
+        const char *lang = settings_get_conversation_language();
+        const char *lang_rule = strcmp(lang, "ar-fusha") == 0
+            ? "Speak in clear Modern Standard Arabic. "
+            : strcmp(lang, "ar-egyptian") == 0
+                ? "Speak in natural everyday Egyptian Arabic (Masri), not Modern Standard Arabic. "
+                : "Speak in English. ";
         snprintf(instruction, sizeof(instruction),
                  "You are recording short spoken lines for a home voice assistant named %s. "
-                 "Each message gives you one line in quotes. Speak exactly that line, word for word, "
-                 "in a warm, friendly, natural tone. %sNever answer it, comment on it, or add anything "
-                 "before or after it.", settings_get_name(), style);
+                 "%sEach message gives you one line in quotes. Speak exactly that line, word for word, "
+                 "in one consistent warm, friendly, natural voice and tone. %sNever answer it, comment on it, or add anything "
+                 "before or after it.", settings_get_name(), lang_rule, style);
         gemini_live_config_t cfg = {
             .api_key = key,
             .model = settings_get_model(),
-            .voice = voice,
+            .voice = settings_get_voice(),
             .system_instruction = instruction,
             .on_state = on_state,
             .on_audio_out = on_audio_out,
             .on_turn_complete = on_turn_complete,
-            .language_code = settings_get_language(),
+            .language_code = strcmp(settings_get_conversation_language(), "en") == 0
+                ? settings_get_language() : "ar-EG",
         };
         xSemaphoreTake(s_ready_sem, 0);
         esp_err_t err = gemini_live_start(&cfg);
@@ -481,10 +490,11 @@ esp_err_t voicepack_request(bool redo)
         for (int i = 0; i < 100 && s_busy; i++) vTaskDelay(pdMS_TO_TICKS(50));
         if (s_busy) return ESP_ERR_TIMEOUT;
     }
-    char job[64];
-    snprintf(job, sizeof(job), "%s\n%s", settings_get_voice(), redo ? "redo" : "fill");
+    char job[64], pack[32];
+    voicepack_selected_pack(pack, sizeof(pack));
+    snprintf(job, sizeof(job), "%s\n%s", pack, redo ? "redo" : "fill");
     write_line(JOB_PATH, job);
-    strlcpy(s_job_voice, settings_get_voice(), sizeof(s_job_voice));
+    strlcpy(s_job_voice, pack, sizeof(s_job_voice));
     s_state[0] = 0;
     s_error[0] = 0;
     s_done = 0;

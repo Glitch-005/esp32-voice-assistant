@@ -15,6 +15,9 @@
 esp_err_t settings_init(void);
 
 const char *settings_get_tz(void);         // POSIX TZ string
+/** OLED clock format preference. True = 24-hour, false = 12-hour. Default: 24-hour. */
+bool settings_get_24_hour_clock(void);
+esp_err_t settings_set_24_hour_clock(bool use_24_hour);
 const char *settings_get_name(void);       // assistant's name
 bool settings_has_api_key(void);
 /** Copies the API key into buf. Never expose it over the network. */
@@ -41,6 +44,14 @@ esp_err_t settings_set_style(const char *style);
  *  "en-US"), or "" for the model's default. */
 const char *settings_get_language(void);
 esp_err_t settings_set_language(const char *code);
+
+/** Fixed language for Gemini conversations: en, ar-fusha, or ar-egyptian. */
+const char *settings_get_conversation_language(void);
+esp_err_t settings_set_conversation_language(const char *language);
+
+/** Selected WakeNet model: jarvis (default), alexa, or hiesp (Hi, ESP). */
+const char *settings_get_wake_word(void);
+esp_err_t settings_set_wake_word(const char *word);
 /** The style as a sentence for a system instruction ("" if none). */
 void settings_style_instruction(char *buf, size_t len);
 

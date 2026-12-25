@@ -154,6 +154,20 @@ static void parse_tsv(void)
 
 const char *prompts_id(prompt_t p)   { return p < PROMPT_COUNT ? IDS[p] : ""; }
 const char *prompts_text(prompt_t p) { return p < PROMPT_COUNT && s_text[p] ? s_text[p] : ""; }
+
+static const char *const AR_FUSHA[PROMPT_COUNT] = {
+"أنا جاهز. قل جارفس عندما تحتاج إليّ.","أحتاج إلى واي فاي. استخدم صفحة الإعداد لتوصيلي بشبكتك.","أنا متصل بالإنترنت، لكنني أحتاج إلى مفتاح Gemini API. افتح صفحة الإعداد لإضافته.","فقدت اتصال الواي فاي. سأواصل المحاولة.","عدت إلى الاتصال بالإنترنت.","عذرًا، لا أستطيع الوصول إلى الإنترنت الآن.","عذرًا، لم أتمكن من الاتصال بـ Gemini. يُرجى مراجعة صفحة الإعداد.","تم الحفظ.","تم حفظ الإعدادات.","تم الحذف.","عذرًا، حدث خطأ ما.","هذا اختبار للسماعة. إذا كنت تسمعني، فالسماعة تعمل.","نعم؟","أنا أستمع إليك.","كيف يمكنني مساعدتك؟","سمعتك، لكنني لا أستطيع إجراء المحادثات بعد.","اختبار الميكروفون. قل مرحبًا.","مرحبًا! سمعتك. إليك ما قلته.","لم أسمع شيئًا. تحقق من مستوى صوت الميكروفون.","مستوى البطارية عشرة بالمئة. يُرجى شحن الجهاز قريبًا.","البطارية قاربت على النفاد. سأُطفأ قريبًا ما لم تشحنني.","انتهى المؤقت.","حان وقت المنبه.","بدأ تثبيت التحديث.","اكتمل التحديث.","فشل التحديث.","يتوفر تحديث جديد.","لا أستطيع الوصول إلى الواي فاي. لإعدادي، اتصل بشبكة Jarvis Setup.","لديك تذكير من التقويم."
+};
+static const char *const AR_EGYPTIAN[PROMPT_COUNT] = {
+"أنا جاهز. قول جارفس لما تحتاجني.","أنا محتاج واي فاي. افتح صفحة الإعدادات ووصلني بالشبكة.","أنا متصل بالإنترنت، بس محتاج مفتاح Gemini API. افتح صفحة الإعدادات وضيفه.","اتقطع اتصال الواي فاي. هفضل أحاول أتصل تاني.","رجعت متصل بالإنترنت.","معلش، مش قادر أوصل للإنترنت دلوقتي.","معلش، مقدرتش أوصل لـ Gemini. راجع صفحة الإعدادات من فضلك.","اتحفظ.","الإعدادات اتحفظت.","اتحذف.","معلش، حصلت مشكلة.","ده اختبار للسماعة. لو سامعني، يبقى السماعة شغالة.","أيوه؟","أنا سامعك.","أقدر أساعدك إزاي؟","سمعتك، بس لسه مش قادر أبدأ محادثة.","اختبار الميكروفون. قول أهلاً.","أهلاً! سمعتك. ده اللي قلته.","مش سامع أي حاجة. راجع مستوى صوت الميكروفون.","البطارية وصلت لعشرة في المية. اشحنني قريب من فضلك.","البطارية قربت تخلص. هقفل قريب لو مشحنتنيش.","المؤقت خلص.","المنبه بيرن.","بدأ تثبيت التحديث.","التحديث اكتمل.","التحديث فشل.","فيه تحديث جديد متاح.","مش قادر أوصل للواي فاي. عشان تجهزني، اتصل بشبكة Jarvis Setup.","عندك تذكير من التقويم."
+};
+const char *prompts_text_for_language(prompt_t p, const char *language) {
+    if (p >= PROMPT_COUNT) return "";
+    if (language && strcmp(language, "ar-fusha") == 0) return AR_FUSHA[p];
+    if (language && strcmp(language, "ar-egyptian") == 0) return AR_EGYPTIAN[p];
+    return prompts_text(p);
+}
+
 const char *prompts_list_raw(size_t *len) { *len = tsv_end - tsv_start; return tsv_start; }
 
 const char *prompts_builtin_voice(void)
@@ -205,6 +219,12 @@ static bool play_recorded(prompt_t p)
         total += n;
     }
     fclose(f);
+
+    // Recorded μ-law clips have no guaranteed trailing silence. Give I2S
+    // time to drain the final speech samples instead of leaving a clipped tail.
+    static const int16_t tail_silence[1280] = { 0 }; // 80 ms at 16 kHz
+    audio_play_16k(tail_silence, sizeof(tail_silence) / sizeof(tail_silence[0]));
+
     ESP_LOGI(TAG, "say %s (recorded, %.1f s)", IDS[p], total / 16000.0f);
     return total > 0;
 }
@@ -214,7 +234,13 @@ static void prompts_task(void *arg)
     prompt_t p;
     for (;;) {
         xQueueReceive(s_queue, &p, portMAX_DELAY);
-        if (play_recorded(p)) continue;
+        // System clips are short chunks; prebuffer them like Gemini streams so
+        // AFE/network scheduling cannot starve the speaker between chunks.
+        audio_stream_begin();
+        if (play_recorded(p)) {
+            audio_stream_end();
+            continue;
+        }
         // Built-in clips are IMA ADPCM (4 bits/sample) to keep the firmware small.
         EXT_RAM_BSS_ATTR static int16_t pcm[1024];
         const uint8_t *enc = CLIPS[p].start;
@@ -226,6 +252,7 @@ static void prompts_task(void *arg)
             size_t n = bytes - off < 512 ? bytes - off : 512;
             audio_play_16k(pcm, dsp_adpcm_decode(&st, enc + off, n, pcm));
         }
+        audio_stream_end();
     }
 }
 
@@ -255,7 +282,7 @@ void prompts_say(prompt_t p)
     }
     // Quiet at night: status announcements wait (an almost-empty battery still warns).
     if (settings_quiet_now() && p != PROMPT_BATTERY_CRITICAL) {
-        ESP_LOGI(TAG, "kept quiet (night): %s", p < PROMPT_COUNT ? IDS[p] : "?");
+        ESP_LOGI(TAG, "kept quiet (night): %s", IDS[p]);
         return;
     }
     prompts_say_always(p);

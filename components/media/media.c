@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/idf_additions.h"
@@ -26,6 +27,8 @@ static const char *const HOSTS[] = { "de1.api.radio-browser.info", "fi1.api.radi
 
 static TaskHandle_t s_task;
 static volatile bool s_stop, s_playing;
+
+EXT_RAM_BSS_ATTR static char s_next_url[400], s_next_name[96];
 // In PSRAM: internal RAM is scarce.
 EXT_RAM_BSS_ATTR static char s_url[400], s_name[96];
 EXT_RAM_BSS_ATTR static char s_status[160];
@@ -99,6 +102,8 @@ int media_find_genre(const char *genre, media_station_t *out, int max)
     return n;
 }
 
+
+
 // ---------------------------------------------------------------- playing
 
 static void set_status(const char *fmt, const char *a)
@@ -126,11 +131,41 @@ static bool play_once(bool *played_something)
     int16_t *s16 = heap_caps_malloc((4608 * 16000 / 8000 + 8) * sizeof(int16_t), MALLOC_CAP_SPIRAM);
     esp_audio_simple_dec_handle_t dec = NULL;
     if (!in || !pcm || !mono || !s16) goto done;
-    if (esp_http_client_open(c, 0) != ESP_OK || esp_http_client_fetch_headers(c) < 0) {
+    if (esp_http_client_open(c, 0) != ESP_OK) {
         set_status("couldn't connect to %s", s_name);
         goto done;
     }
-    int status = esp_http_client_get_status_code(c);
+
+    // The streaming-reader API does not run the blocking perform() redirect
+    // loop. Follow station redirects explicitly before handing data to the decoder.
+    int status = 0;
+    int redirects = 0;
+    for (;;) {
+        if (esp_http_client_fetch_headers(c) < 0) {
+            set_status("couldn't connect to %s", s_name);
+            goto done;
+        }
+        status = esp_http_client_get_status_code(c);
+        if (status != 301 && status != 302 && status != 303 &&
+            status != 307 && status != 308) {
+            break;
+        }
+        if (redirects >= 5 || esp_http_client_set_redirection(c) != ESP_OK) {
+            char why[48];
+            snprintf(why, sizeof(why), "HTTP %d redirect", status);
+            set_status("the station's stream answered %s", why);
+            keep_trying = false;
+            goto done;
+        }
+        ESP_LOGI(TAG, "following stream redirect (%d/5)", redirects + 1);
+        esp_http_client_close(c);
+        if (esp_http_client_open(c, 0) != ESP_OK) {
+            set_status("couldn't connect to %s", s_name);
+            goto done;
+        }
+        redirects++;
+    }
+
     if (status != 200) {
         char why[48];
         snprintf(why, sizeof(why), "HTTP %d", status);
@@ -197,7 +232,14 @@ static bool play_once(bool *played_something)
                     mono[i] = (int16_t)(sum / channels);
                 }
                 size_t m = dsp_any_to_16k(&rs, mono, k, s16);
-                if (m) audio_play_16k(s16, m);                // blocks while the speaker catches up
+                if (m) {
+                    esp_err_t play_err = audio_play_16k(s16, m); // blocks while the speaker catches up
+                    if (play_err != ESP_OK) {
+                        ESP_LOGW(TAG, "media audio queue stalled: %s", esp_err_to_name(play_err));
+                        set_status("audio playback stalled for %s", s_name);
+                        goto done;
+                    }
+                }
                 *played_something = true;
             }
         }
@@ -221,9 +263,9 @@ static void player_task(void *arg)
         bool ever = false;
         for (int attempt = 0; attempt <= RETRIES && !s_stop; attempt++) {
             bool played = false;
-            if (!play_once(&played)) break;
+            bool retry = play_once(&played);
             ever |= played;
-            if (s_stop) break;
+            if (s_stop || !retry) break;
             if (played) attempt = 0;                          // it was working: a drop, reconnect
             ESP_LOGW(TAG, "%s: stream ended, reconnecting", s_name);
             vTaskDelay(pdMS_TO_TICKS(1500));
@@ -242,8 +284,6 @@ esp_err_t media_init(void)
     return xTaskCreateWithCaps(player_task, "media", 8192, NULL, 5, &s_task, MALLOC_CAP_SPIRAM) == pdPASS
                ? ESP_OK : ESP_ERR_NO_MEM;
 }
-
-EXT_RAM_BSS_ATTR static char s_next_url[400], s_next_name[96];
 
 esp_err_t media_select(const char *uuid, const char *name)
 {

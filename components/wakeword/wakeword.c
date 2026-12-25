@@ -10,6 +10,7 @@
 #include "model_path.h"
 #include "audio.h"
 #include "wakeword.h"
+#include "settings.h"
 
 static const char *TAG = "wakeword";
 
@@ -57,12 +58,20 @@ static void feed_task(void *arg)
     assert(buf);
 
     for (;;) {
-        // Interleaved frames laid out as described by CONFIG_VA_AFE_INPUT_FORMAT.
-        if (audio_read_raw(buf, chunk, channels, portMAX_DELAY) == (size_t)chunk) {
-            s_afe->feed(s_data, buf);
-        } else {
-            vTaskDelay(pdMS_TO_TICKS(20));   // no audio (e.g. codec not ready): don't spin
+        // I2S may return fewer frames than requested. Preserve those samples
+        // and accumulate a complete AFE frame instead of silently discarding
+        // partial reads (which can leave the AFE feed ringbuffer empty).
+        size_t filled = 0;
+        while (filled < (size_t)chunk) {
+            size_t got = audio_read_raw(buf + filled, (size_t)chunk - filled,
+                                        channels, pdMS_TO_TICKS(100));
+            if (got > 0) {
+                filled += got;
+            } else {
+                vTaskDelay(pdMS_TO_TICKS(2));  // no mic data: yield without losing a partial frame
+            }
         }
+        s_afe->feed(s_data, buf);
     }
 }
 
@@ -116,30 +125,46 @@ esp_err_t wakeword_start(const wakeword_config_t *cfg)
     if (!afe_cfg) {
         return ESP_FAIL;
     }
-    afe_cfg->wakenet_model_name = esp_srmodel_filter(models, ESP_WN_PREFIX,
-                                                     CONFIG_VA_WAKENET_KEYWORD);
+    const char *wake_word = settings_get_wake_word();
+    const char *model_keyword = strcmp(wake_word, "alexa") == 0 ? "alexa" :
+                                strcmp(wake_word, "hiesp") == 0 ? "hiesp" : "jarvis";
+    afe_cfg->wakenet_model_name = esp_srmodel_filter(models, ESP_WN_PREFIX, model_keyword);
     if (!afe_cfg->wakenet_model_name) {
-        ESP_LOGE(TAG, "wake word model '%s' not found; enable it in menuconfig "
-                      "(ESP Speech Recognition > Load Multiple Wake Words)",
-                 CONFIG_VA_WAKENET_KEYWORD);
+        ESP_LOGE(TAG, "wake word model for '%s' not found; enable it in menuconfig "
+                      "(ESP Speech Recognition > Load Multiple Wake Words)", wake_word);
         afe_config_free(afe_cfg);
         return ESP_ERR_NOT_FOUND;
     }
+    // Only the selected word should be active. ESP-SR may populate a second
+    // WakeNet model from menuconfig; leaving it enabled lets other words trigger.
+    afe_cfg->wakenet_model_name_2 = NULL;
     afe_cfg->memory_alloc_mode = AFE_MEMORY_ALLOC_MORE_PSRAM;
     afe_cfg = afe_config_check(afe_cfg);
+    if (!afe_cfg) {
+        ESP_LOGE(TAG, "AFE configuration validation failed");
+        return ESP_FAIL;
+    }
+    // Keep the single-word selection after validation too.
+    afe_cfg->wakenet_model_name_2 = NULL;
 
     s_afe = esp_afe_handle_from_config(afe_cfg);
+    if (!s_afe) {
+        ESP_LOGE(TAG, "could not create AFE interface");
+        afe_config_free(afe_cfg);
+        return ESP_FAIL;
+    }
     s_data = s_afe->create_from_config(afe_cfg);
     afe_config_free(afe_cfg);
     if (!s_data) {
+        ESP_LOGE(TAG, "could not create AFE data");
         return ESP_FAIL;
     }
     s_afe->print_pipeline(s_data);
-    ESP_LOGI(TAG, "listening for '%s'", CONFIG_VA_WAKENET_KEYWORD);
+    ESP_LOGI(TAG, "listening for wake word: %s", wake_word);
 
     // Below the web server / networking priorities so setup stays responsive.
     xTaskCreatePinnedToCore(feed_task, "afe_feed", 8 * 1024, NULL, 4, NULL, 0);
-    xTaskCreatePinnedToCore(fetch_task, "afe_fetch", 8 * 1024, NULL, 4, NULL, 1);
+    xTaskCreatePinnedToCore(fetch_task, "afe_fetch", 8 * 1024, NULL, 6, NULL, 1);
     return ESP_OK;
 }
 

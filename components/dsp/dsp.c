@@ -2,6 +2,11 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef ESP_PLATFORM
+#include "esp_attr.h"
+#else
+#define EXT_RAM_BSS_ATTR
+#endif
 #include "dsp.h"
 
 // ---------------------------------------------------------------- resampler
@@ -65,13 +70,14 @@ int16_t dsp_ulaw_decode(uint8_t u)
 
 // ---------------------------------------------------------------- any rate -> 16 kHz
 
-void dsp_any_reset(dsp_any_resampler_t *r, int in_rate)
-{
-    memset(r, 0, sizeof(*r));
-    r->in_rate = in_rate > 0 ? in_rate : 16000;
-}
-
 #define DSP_PI 3.14159265358979323846
+#define DSP_ANY_PHASES 64
+
+// Coefficients are shared by the single media player task. Precomputing the
+// polyphase filter avoids dozens of sin/cos calls for every output sample.
+// Keep the 4 KiB polyphase table in PSRAM; internal DRAM is reserved for live voice.
+EXT_RAM_BSS_ATTR static float s_any_coeff[DSP_ANY_PHASES][DSP_ANY_TAPS];
+static int s_any_coeff_rate;
 
 static float sinc_tap(double x, double fc)
 {
@@ -82,10 +88,29 @@ static float sinc_tap(double x, double fc)
     return (float)(s * w);
 }
 
+void dsp_any_reset(dsp_any_resampler_t *r, int in_rate)
+{
+    memset(r, 0, sizeof(*r));
+    r->in_rate = in_rate > 0 ? in_rate : 16000;
+
+    // The media player has one active stream/resampler. Build a 64-phase
+    // approximation once per source rate, not once per audio sample.
+    if (s_any_coeff_rate != r->in_rate) {
+        const double fc = 7200.0 / r->in_rate;
+        for (int phase = 0; phase < DSP_ANY_PHASES; ++phase) {
+            double frac = (double)phase / DSP_ANY_PHASES;
+            for (int tap = 0; tap < DSP_ANY_TAPS; ++tap) {
+                int t = tap - (DSP_ANY_TAPS / 2) + 1;
+                s_any_coeff[phase][tap] = sinc_tap(t - frac, fc);
+            }
+        }
+        s_any_coeff_rate = r->in_rate;
+    }
+}
+
 size_t dsp_any_to_16k(dsp_any_resampler_t *r, const int16_t *in, size_t n, int16_t *out)
 {
     const double step = r->in_rate / 16000.0;
-    const double fc = 7200.0 / r->in_rate;           // below 8 kHz (16 kHz Nyquist) and the input's
     const int half = DSP_ANY_TAPS / 2;
     // Work on [history | input] without copying: sample k of the joined signal.
     #define AT(k) ((k) < r->have ? r->hist[DSP_ANY_TAPS - r->have + (k)] : in[(k) - r->have])
@@ -95,11 +120,14 @@ size_t dsp_any_to_16k(dsp_any_resampler_t *r, const int16_t *in, size_t n, int16
     while (r->pos + half < total) {
         long c = (long)floor(r->pos);
         double frac = r->pos - c;
+        int phase = (int)(frac * DSP_ANY_PHASES);
+        if (phase >= DSP_ANY_PHASES) phase = DSP_ANY_PHASES - 1;
         double acc = 0, norm = 0;
-        for (int t = -half + 1; t <= half; t++) {
+        for (int tap = 0; tap < DSP_ANY_TAPS; ++tap) {
+            int t = tap - half + 1;
             long k = c + t;
             if (k < 0) continue;
-            float w = sinc_tap(t - frac, fc);
+            float w = s_any_coeff[phase][tap];
             acc += w * AT(k);
             norm += w;
         }

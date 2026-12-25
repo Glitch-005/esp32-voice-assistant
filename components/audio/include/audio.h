@@ -1,46 +1,36 @@
 // SPDX-License-Identifier: MIT
 //
-// Board audio: ES8311 DAC -> speaker amp (enabled via TCA9555), ES7210 ADC <- mics.
-// Both codecs share one I2S clock, so everything runs at BOARD_I2S_SAMPLE_RATE (16 kHz).
+// Audio for ESP32-S3 DevKitC-1:
+// INMP441 microphone on I2S0 RX; MAX98357A amplifier on I2S1 TX.
+// One microphone channel is supplied to ESP-SR; no hardware AEC reference exists.
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include "esp_err.h"
-#include "driver/i2c_master.h"
 
-/** Init I2C, I2S, codecs and the playback task. ESP_OK if the speaker works. */
+/** Initialize both I2S ports and playback. */
 esp_err_t audio_init(void);
-/** Shared I2C bus (codecs, IO expander, RTC). NULL before audio_init(). */
-i2c_master_bus_handle_t audio_i2c_bus(void);
 
-/** Recent level of each input channel in dBFS (diagnostics). Returns channel count. */
+/** Recent microphone level in dBFS. Returns 1 when the mic is ready. */
 int audio_input_levels(float *db, int max);
-/** True once the microphones are running. */
+/** True once the microphone is running. */
 bool audio_mic_ready(void);
-/**
- * Read interleaved raw frames (mics + playback reference) for the AFE.
- * Channel order must match CONFIG_VA_AFE_INPUT_FORMAT. Returns frames read.
- */
+/** Read mono 16-bit microphone frames for the AFE. channels must be 1. */
 size_t audio_read_raw(int16_t *buf, size_t frames, int channels, uint32_t timeout_ticks);
 
-/** Queue 16 kHz mono PCM for playback. Blocks while the buffer is full. */
+/** Queue 16 kHz mono PCM for playback. */
 esp_err_t audio_play_16k(const int16_t *pcm, size_t samples);
 /** Queue 24 kHz mono PCM from Gemini (resampled to 16 kHz). */
 esp_err_t audio_play(const int16_t *pcm, size_t samples);
-/** Gemini finished its reply: play it now (until then a reply is held back, up to 8 s). */
+void audio_stream_begin(void);
 void audio_stream_end(void);
-/** Drop queued playback (barge-in / "interrupted"). */
 void audio_flush_playback(void);
-/** True while audio is queued or playing. */
 bool audio_is_playing(void);
-/** Wait until queued prompts/audio have finished playing (or timeout). */
 void audio_wait_idle(int timeout_ms);
-/** Output volume 0-100. */
 void audio_set_volume(int volume);
-/** Loudness and rough pitch (0..1) of the speech being heard right now; false if none. */
 bool audio_voice_now(float *loudness, float *pitch);
-/** How the last speech played (gaps and why), for diagnostics. */
 const char *audio_playback_health(void);
-/** Drive an IO expander pin as an output (e.g. the microSD card's DAT3). */
+
+/** This board has no IO expander; retained for compatibility with optional callers. */
 esp_err_t audio_expander_set(int pin, bool high);

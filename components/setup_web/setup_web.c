@@ -50,6 +50,7 @@ typedef struct { const char *label; const char *posix; } tz_option_t;
 
 static const tz_option_t TZ_OPTIONS[] = {
     { "UTC",                          "UTC0" },
+    { "Egypt (Cairo)",                "EET-2EEST,M4.5.5/0,M10.5.4/24" },
     { "US Eastern (New York)",        "EST5EDT,M3.2.0,M11.1.0" },
     { "US Central (Chicago)",         "CST6CDT,M3.2.0,M11.1.0" },
     { "US Mountain (Denver)",         "MST7MDT,M3.2.0,M11.1.0" },
@@ -284,9 +285,30 @@ static esp_err_t get_root(httpd_req_t *req)
     }
     SEND(req, "</select>");
 
+    SEND(req, "<label for=clock_format>OLED clock format</label><select id=clock_format name=clock_format>");
+    SEND(req, settings_get_24_hour_clock()
+        ? "<option value=24 selected>24-hour (21:45)</option><option value=12>12-hour (9:45 PM)</option>"
+        : "<option value=24>24-hour (21:45)</option><option value=12 selected>12-hour (9:45 PM)</option>");
+    SEND(req, "</select><p class=note>Choose how the OLED displays the time. This setting is saved on the device.</p>");
+
     SEND(req, "<label for=name>Assistant name</label><input id=name name=name maxlength=31 value=\"");
     send_escaped(req, settings_get_name());
-    SEND(req, "\"><p class=note>What the assistant calls itself. The wake word stays \"Jarvis\".</p>");
+    SEND(req, "\"><p class=note>What the assistant calls itself.</p>");
+
+    SEND(req, "<label for=wake_word>Wake word</label><select id=wake_word name=wake_word>");
+    const char *wake_word = settings_get_wake_word();
+    static const char *const WAKE_WORDS[][2] = {
+        { "jarvis", "Jarvis" }, { "alexa", "Alexa" }, { "hiesp", "Hi, ESP" },
+    };
+    for (size_t i = 0; i < sizeof(WAKE_WORDS) / sizeof(WAKE_WORDS[0]); i++) {
+        bool selected = strcmp(wake_word, WAKE_WORDS[i][0]) == 0;
+        SEND(req, "<option value=\"");
+        SEND(req, WAKE_WORDS[i][0]);
+        SEND(req, selected ? "\" selected>" : "\">");
+        SEND(req, WAKE_WORDS[i][1]);
+        SEND(req, "</option>");
+    }
+    SEND(req, "</select><p class=note>Choose one wake word. Save, then restart the ESP32 to activate it.</p>");
 
     SEND(req, "<label for=location>Home location</label><input id=location name=location maxlength=63 "
               "placeholder='e.g. Boston, MA' value=\"");
@@ -367,6 +389,18 @@ static esp_err_t get_root(httpd_req_t *req)
                   "['australian','en-AU'],['indian','en-IN'],['american','en-US']].find(([w])=>v.includes(w));"
                   "if(m)l.value=m[1]})</script>");
     }
+
+    SEND(req, "<label for=conversation_language>Gemini conversation language</label>"
+              "<select id=conversation_language name=conversation_language>");
+    const char *conversation_language = settings_get_conversation_language();
+    SEND(req, "<option value=en");
+    if (strcmp(conversation_language, "en") == 0) SEND(req, " selected");
+    SEND(req, ">English</option><option value=ar-fusha");
+    if (strcmp(conversation_language, "ar-fusha") == 0) SEND(req, " selected");
+    SEND(req, ">Arabic (Modern Standard Arabic / الفصحى)</option><option value=ar-egyptian");
+    if (strcmp(conversation_language, "ar-egyptian") == 0) SEND(req, " selected");
+    SEND(req, ">Egyptian Arabic (العامية المصرية)</option></select>"
+              "<p class=note>Controls Gemini's spoken conversation language only. Jarvis's recorded Puck prompts stay unchanged.</p>");
 
     SEND(req, "<label for=model>Gemini model</label><input id=model name=model maxlength=63 "
               "spellcheck=false autocomplete=off value=\"");
@@ -659,8 +693,16 @@ static esp_err_t post_save(httpd_req_t *req)
             err = ESP_FAIL;
         }
     }
+    if (form_field(body, "clock_format", val, sizeof(val)) && val[0]) {
+        if (strcmp(val, "12") == 0) err |= settings_set_24_hour_clock(false);
+        else if (strcmp(val, "24") == 0) err |= settings_set_24_hour_clock(true);
+        else err = ESP_FAIL;
+    }
     if (form_field(body, "name", val, sizeof(val)) && val[0]) {
         err |= settings_set_name(val);
+    }
+    if (form_field(body, "wake_word", val, sizeof(val)) && val[0]) {
+        err |= settings_set_wake_word(val);
     }
     if (form_field(body, "voice", val, sizeof(val)) && val[0] && strcmp(val, settings_get_voice()) != 0) {
         err |= settings_set_voice(val);
@@ -682,6 +724,11 @@ static esp_err_t post_save(httpd_req_t *req)
         err |= settings_set_language(val);
         gemini_live_language_unknown();                    // find out afresh whether the model takes it
         style_changed = true;
+    }
+    if (form_field(body, "conversation_language", val, sizeof(val)) &&
+        strcmp(val, settings_get_conversation_language()) != 0) {
+        err |= settings_set_conversation_language(val);
+        gemini_live_language_unknown();
     }
     if (form_field(body, "units", val, sizeof(val)) && val[0]) {
         err |= settings_set_fahrenheit(val[0] == 'F');
@@ -713,8 +760,10 @@ static esp_err_t post_save(httpd_req_t *req)
     // One voice: if the board's messages aren't in the selected voice (a new voice, or the
     // first save with an API key), record them now. The page shows the progress.
     bool recording = false;
+    char selected_pack[32];
+    voicepack_selected_pack(selected_pack, sizeof(selected_pack));
     if (err == ESP_OK && settings_has_api_key() && !voicepack_matches_selected() &&
-        !(voicepack_pending() && strcmp(voicepack_progress_voice(), settings_get_voice()) == 0)) {
+        !(voicepack_pending() && strcmp(voicepack_progress_voice(), selected_pack) == 0)) {
         recording = voicepack_request(false) == ESP_OK;
     } else if (err == ESP_OK && style_changed && settings_has_api_key() && voicepack_matches_selected()) {
         recording = voicepack_request(true) == ESP_OK;     // same voice, new accent: record the messages again

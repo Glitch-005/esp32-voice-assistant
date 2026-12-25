@@ -49,6 +49,7 @@ typedef enum { EV_WAKE, EV_SESSION_ENDED, EV_SESSION_FAILED, EV_END_REQUESTED,
 static QueueHandle_t s_events;
 static volatile bool s_in_conversation;
 static volatile bool s_play_radio;             // a station was chosen: play it when the talk ends
+static volatile bool s_end_after_turn;          // wait for Gemini's final spoken sentence before ending
 static bool s_radio_on;
 
 static void on_wake(void *ctx)
@@ -70,6 +71,16 @@ static leds_state_t idle_state(void);
 static void post(app_event_t ev)
 {
     xQueueSend(s_events, &ev, 0);
+}
+
+// Tool calls happen before Gemini speaks its confirmation. End only after the
+// server marks that spoken turn complete, otherwise the reply can be cut off.
+static void on_gemini_turn_complete(void *ctx)
+{
+    if (s_end_after_turn) {
+        s_end_after_turn = false;
+        post(EV_END_REQUESTED);
+    }
 }
 
 // Optional session features some models reject. If the setup fails, retry without
@@ -118,7 +129,32 @@ static void on_transcript(const char *role, const char *text, void *ctx)
     else transcripts_assistant(text);
 }
 
-/** System instruction for each conversation: persona, today's date, tool guidance, memory. */
+/** Fixed language instructions for Gemini conversations; device prompt recordings are separate. */
+static const char *conversation_language_instruction(void)
+{
+    const char *language = settings_get_conversation_language();
+    if (strcmp(language, "ar-fusha") == 0) {
+        return "LANGUAGE REQUIREMENT: Speak and respond only in clear, natural Modern Standard Arabic "
+               "(العربية الفصحى المعاصرة). Do not use Egyptian colloquial Arabic or other dialects. "
+               "Understand the user even if they speak colloquially, but answer in Modern Standard Arabic.\n";
+    }
+    if (strcmp(language, "ar-egyptian") == 0) {
+        return "LANGUAGE REQUIREMENT: Speak and respond only in natural Egyptian Arabic (العامية المصرية / Masri). "
+               "Use everyday Egyptian vocabulary and phrasing, not Modern Standard Arabic or another Arabic dialect.\n";
+    }
+    return "LANGUAGE REQUIREMENT: Speak and respond in English. Do not switch languages unless the user explicitly asks you to.\n";
+}
+
+/** Gemini Live supports Egyptian Arabic audio; the instruction distinguishes MSA from Masri. */
+static const char *conversation_language_code(void)
+{
+    const char *language = settings_get_conversation_language();
+    if (strcmp(language, "ar-fusha") == 0 || strcmp(language, "ar-egyptian") == 0) return "ar-EG";
+    const char *region = settings_get_language();
+    return region[0] ? region : "en-US";
+}
+
+/** System instruction for each conversation: persona, date, language, tools and memory. */
 static char *build_instruction(bool google_search, bool proactive)
 {
     char now[64] = "unknown";
@@ -134,6 +170,7 @@ static char *build_instruction(bool google_search, bool proactive)
         clocks = NULL;
     }
     const char *tools = tools_system_instruction();
+    const char *language_instruction = conversation_language_instruction();
     char update_note[256] = "", newver[48], style[SETTINGS_STYLE_MAX + 80];
     settings_style_instruction(style, sizeof(style));
     if (ota_should_mention(newver, sizeof(newver))) {
@@ -143,7 +180,7 @@ static char *build_instruction(bool google_search, bool proactive)
                  newver);
     }
     size_t len = 2048 + strlen(tools) + strlen(update_note) + strlen(style) + (appts ? strlen(appts) : 0) +
-                 (clocks ? strlen(clocks) : 0);
+                 (clocks ? strlen(clocks) : 0) + strlen(language_instruction) + 4;
     char *buf = malloc(len);
     if (buf) {
         snprintf(buf, len,
@@ -178,6 +215,8 @@ static char *build_instruction(bool google_search, bool proactive)
             size_t used = strlen(buf);
             snprintf(buf + used, len - used, "\nRemember: %s", style);   // repeated last, so it sticks
         }
+        size_t used = strlen(buf);
+        snprintf(buf + used, len - used, "\n%s", language_instruction);  // final, highest-priority language rule
     }
     free(appts);
     free(clocks);
@@ -355,11 +394,19 @@ static cJSON *tool_handler(const char *name, const cJSON *args)
             cJSON_AddStringToObject(r, "error", "Battery too low to update safely: plug in the charger first.");
         } else {
             ota_request_install();             // runs once the conversation has closed
-            post(EV_END_REQUESTED);
+            s_end_after_turn = true;
             cJSON_AddBoolToObject(r, "ok", true);
             cJSON_AddStringToObject(r, "instructions", "Say only \"Okay.\" The board announces the update itself.");
         }
         leds_set(LEDS_LISTENING);
+        return r;
+    }
+    if (strcmp(name, "stop_media_playback") == 0) {
+        bool was_playing = media_playing();
+        media_stop();
+        cJSON *r = cJSON_CreateObject();
+        cJSON_AddBoolToObject(r, "stopped", was_playing);
+        cJSON_AddStringToObject(r, "status", was_playing ? "Playback is stopping." : "No media is currently playing.");
         return r;
     }
     if (strcmp(name, "play_radio_station") == 0) {
@@ -371,7 +418,7 @@ static cJSON *tool_handler(const char *name, const cJSON *args)
             cJSON_AddStringToObject(r, "error", "That station has no stream I can play; try another one.");
         } else {
             s_play_radio = true;               // starts once the conversation has closed
-            post(EV_END_REQUESTED);
+            s_end_after_turn = true;
             cJSON_AddBoolToObject(r, "ok", true);
             cJSON_AddStringToObject(r, "instructions", "Say one short sentence about what's starting, then stop. "
                                     "The user says \"Jarvis\" to stop it.");
@@ -380,7 +427,7 @@ static cJSON *tool_handler(const char *name, const cJSON *args)
         return r;
     }
     if (strcmp(name, "end_conversation") == 0) {
-        post(EV_END_REQUESTED);              // after the goodbye has played
+        s_end_after_turn = true;              // after Gemini's spoken goodbye has completed
         cJSON *r = cJSON_CreateObject();
         cJSON_AddBoolToObject(r, "ok", true);
         return r;
@@ -662,12 +709,13 @@ static esp_err_t start_session(bool google_search, bool proactive, bool retry)
         .tool_handler = tool_handler,
         .on_state = on_gemini_state,
         .on_transcript = on_transcript,
+        .on_turn_complete = on_gemini_turn_complete,
         .idle_timeout_s = CONFIG_VA_IDLE_TIMEOUT_S,
         .barge_in = settings_get_barge_in() && !s_echo_this_boot,
         .proactive_audio = proactive,
         .google_search = google_search,
         .keep_buffered_audio = retry,
-        .language_code = s_lang_retry ? NULL : settings_get_language(),
+        .language_code = s_lang_retry ? NULL : conversation_language_code(),
     };
     s_try_search = google_search;
     s_try_proactive = proactive;
@@ -703,10 +751,7 @@ void app_main(void)
     leds_on_change(on_light_change);
     setenv("TZ", settings_get_tz(), 1);
     tzset();
-    // TODO: restore time from the PCF85063 RTC
-
-    // Speaker early, so status messages work during setup. Audio failures are
-    // logged, not fatal: a reboot loop would hide the setup page.
+    // Audio hardware is optional; its failure must not prevent the assistant booting.
     esp_err_t aerr = audio_init();
     if (aerr == ESP_OK) {
         prompts_init();
@@ -755,8 +800,7 @@ void app_main(void)
     net_power_save(true);
 
     if (storage_init() == ESP_OK) {
-        // microSD card (optional): new recordings go there. DAT3 high selects SD mode.
-        if (aerr == ESP_OK) audio_expander_set(BOARD_EXP_SD_D3, true);
+        // microSD card (optional): this board uses the native 1-bit SDMMC interface.
         storage_sd_init();
         diag_set_status("sd card", storage_sd_status());
         transcripts_init();                    // conversation transcripts on the card (text)

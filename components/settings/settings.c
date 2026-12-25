@@ -14,6 +14,9 @@ static char s_tz[SETTINGS_TZ_MAX];
 static char s_name[SETTINGS_NAME_MAX];
 static char s_key[SETTINGS_API_KEY_MAX];
 static bool s_spoken = true;
+static bool s_24_hour_clock = true;
+
+static esp_err_t save_u8(const char *key, uint8_t v);
 static char s_model[SETTINGS_MODEL_MAX];
 static char s_voice[SETTINGS_VOICE_MAX];
 static char s_location[SETTINGS_LOCATION_MAX];
@@ -21,6 +24,8 @@ static char s_style[SETTINGS_STYLE_MAX];
 static int s_quiet_from = 22, s_quiet_to = 7;
 static char s_ics[3][SETTINGS_ICS_MAX];
 static char s_lang[8];
+static char s_conversation_language[16];
+static char s_wake_word[12];
 static bool s_fahrenheit, s_search = true, s_saver = true, s_open_wifi = true, s_quiet = true, s_transcripts = true, s_barge = true, s_proactive = true;
 
 static void load(nvs_handle_t h, const char *key, char *buf, size_t len, const char *fallback)
@@ -46,6 +51,10 @@ esp_err_t settings_init(void)
     load(h, "location", s_location, sizeof(s_location), "");
     load(h, "style", s_style, sizeof(s_style), "");
     load(h, "lang", s_lang, sizeof(s_lang), "");
+    load(h, "conv_lang", s_conversation_language, sizeof(s_conversation_language), "en");
+    load(h, "wake_word", s_wake_word, sizeof(s_wake_word), "jarvis");
+    if (strcmp(s_wake_word, "jarvis") != 0 && strcmp(s_wake_word, "alexa") != 0 && strcmp(s_wake_word, "hiesp") != 0)
+        strlcpy(s_wake_word, "jarvis", sizeof(s_wake_word));
     load(h, "ics0", s_ics[0], sizeof(s_ics[0]), "");
     load(h, "ics1", s_ics[1], sizeof(s_ics[1]), "");
     load(h, "ics2", s_ics[2], sizeof(s_ics[2]), "");
@@ -84,6 +93,9 @@ esp_err_t settings_init(void)
     uint8_t spoken = 1;
     nvs_get_u8(h, "spoken", &spoken);
     s_spoken = spoken != 0;
+    uint8_t clock_24h = 1;
+    nvs_get_u8(h, "clock_24h", &clock_24h);
+    s_24_hour_clock = clock_24h != 0;
     nvs_close(h);
     ESP_LOGI(TAG, "tz=%s name=%s api_key=%s", s_tz, s_name, s_key[0] ? "set" : "missing");
     return ESP_OK;
@@ -111,6 +123,13 @@ static esp_err_t save(const char *key, const char *value, char *cache, size_t le
 }
 
 const char *settings_get_tz(void)   { return s_tz; }
+bool settings_get_24_hour_clock(void) { return s_24_hour_clock; }
+esp_err_t settings_set_24_hour_clock(bool use_24_hour)
+{
+    esp_err_t err = save_u8("clock_24h", use_24_hour ? 1 : 0);
+    if (err == ESP_OK) s_24_hour_clock = use_24_hour;
+    return err;
+}
 const char *settings_get_name(void) { return s_name; }
 bool settings_has_api_key(void)     { return s_key[0] != 0; }
 
@@ -174,6 +193,25 @@ esp_err_t settings_set_language(const char *v)
         if (strcmp(v, ok[i]) == 0) return save("lang", v, s_lang, sizeof(s_lang));
     }
     return ESP_ERR_INVALID_ARG;
+}
+
+const char *settings_get_conversation_language(void) { return s_conversation_language; }
+esp_err_t settings_set_conversation_language(const char *language)
+{
+    static const char *const ok[] = { "en", "ar-fusha", "ar-egyptian" };
+    for (size_t i = 0; i < sizeof(ok) / sizeof(ok[0]); i++) {
+        if (strcmp(language, ok[i]) == 0)
+            return save("conv_lang", language, s_conversation_language, sizeof(s_conversation_language));
+    }
+    return ESP_ERR_INVALID_ARG;
+}
+
+const char *settings_get_wake_word(void) { return s_wake_word; }
+esp_err_t settings_set_wake_word(const char *word)
+{
+    if (strcmp(word, "jarvis") != 0 && strcmp(word, "alexa") != 0 && strcmp(word, "hiesp") != 0)
+        return ESP_ERR_INVALID_ARG;
+    return save("wake_word", word, s_wake_word, sizeof(s_wake_word));
 }
 
 void settings_style_instruction(char *buf, size_t len)

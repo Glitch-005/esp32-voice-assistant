@@ -54,6 +54,7 @@ void prompts_say_always(prompt_t p);
 /** The id ("wake_ack_1") and text ("Yes?") of a line. */
 const char *prompts_id(prompt_t p);
 const char *prompts_text(prompt_t p);
+const char *prompts_text_for_language(prompt_t p, const char *language);
 /** The whole embedded phrase list (for detecting when it changes). */
 const char *prompts_list_raw(size_t *len);
 /** Voice the built-in clips were recorded in (e.g. "Puck"). */
