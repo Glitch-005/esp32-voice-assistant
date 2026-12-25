@@ -8,6 +8,7 @@
 #include "esp_log.h"
 #include "esp_heap_caps.h"
 #include "audio.h"
+#include "board.h"
 #include "settings.h"
 
 static const char *TAG = "oled";
@@ -131,9 +132,9 @@ esp_err_t oled_init(void)
     i2c_master_bus_handle_t bus = audio_i2c_bus();
     if (!bus) return ESP_ERR_INVALID_STATE;
 
-    // Scan the complete standard 7-bit I2C address range first. This is
-    // controller-agnostic: it tells us whether *any* device acknowledges,
-    // rather than assuming the module is an SSD1306 at 0x3C/0x3D.
+    ESP_LOGI(TAG, "OLED I2C pins: SDA=GPIO%d, SCL=GPIO%d", BOARD_I2C_SDA, BOARD_I2C_SCL);
+
+    // Scan the complete standard 7-bit I2C address range before initialization.
     bool found_any = false;
     bool found_oled_address = false;
     static const uint8_t addresses[] = { 0x3C, 0x3D };
@@ -146,16 +147,15 @@ esp_err_t oled_init(void)
         }
     }
     if (!found_any) {
-        ESP_LOGE(TAG, "I2C scan found no responding devices (SDA=GPIO11, SCL=GPIO10); check power and wiring");
+        ESP_LOGE(TAG, "I2C scan found no responding devices (SDA=GPIO%d, SCL=GPIO%d); check wiring",
+                 BOARD_I2C_SDA, BOARD_I2C_SCL);
         return ESP_ERR_NOT_FOUND;
     }
     if (!found_oled_address) {
-        ESP_LOGE(TAG, "I2C devices responded, but none at OLED addresses 0x3C/0x3D; display controller/address may differ");
+        ESP_LOGE(TAG, "I2C devices responded, but none at OLED addresses 0x3C/0x3D");
         return ESP_ERR_NOT_FOUND;
     }
 
-    // Common SSD1306 modules use 0x3C or 0x3D. Only those addresses are
-    // passed to this SSD1306-compatible driver after the generic scan.
     esp_err_t last_err = ESP_ERR_NOT_FOUND;
     const uint8_t init[] = {
         0x00, 0xAE, 0xD5, 0x80, 0xA8, 0x3F, 0xD3, 0x00,
@@ -201,7 +201,7 @@ esp_err_t oled_init(void)
         last_err = err;
     }
 
-    ESP_LOGE(TAG, "no working SSD1306 display found at 0x3C or 0x3D; check power, GND, SDA=GPIO%d, SCL=GPIO%d",
-             11, 10);
+    ESP_LOGE(TAG, "no working SSD1306 display found at 0x3C or 0x3D; check SDA=GPIO%d, SCL=GPIO%d",
+             BOARD_I2C_SDA, BOARD_I2C_SCL);
     return last_err;
 }
