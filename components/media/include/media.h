@@ -13,10 +13,6 @@ esp_err_t media_init(void);
 int media_find_stations(const char *query, media_station_t *out, int max);
 /** Look up music stations by genre tag (e.g. "jazz", "classical", "lofi", "80s"). Blocks. */
 int media_find_genre(const char *genre, media_station_t *out, int max);
-/** Search public-domain / CC0 Internet Archive audio items. */
-int media_find_tracks(const char *query, media_track_t *out, int max);
-/** Resolve a selected item to a supported direct MP3 stream after license verification. */
-esp_err_t media_select_track(const char *identifier, const char *title);
 /** Choose a station from a search (its uuid) to play next; checks it has a stream. Blocks. */
 esp_err_t media_select(const char *uuid, const char *name);
 /** Start the chosen station (after the conversation has closed). Returns at once. */
