@@ -30,7 +30,7 @@ jobs:
         with:
           esp_idf_version: v5.5
           target: esp32s3
-          command: printf '%s\\n' 'CONFIG_LV_USE_FREETYPE=n' > sdkconfig && idf.py build && idf.py size-components > build/size_components.txt && idf.py size --format json2 > build/size.json
+          command: idf.py build && idf.py size-components > build/size_components.txt && idf.py size --format json2 > build/size.json
 
       # Keep the firmware small: fail above firmware_budget.json, report what takes space.
       - name: Check firmware size
